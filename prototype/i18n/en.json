@@ -140,6 +140,73 @@
     "errStart": "Couldn't start: {msg}"
   },
   "themes": {
+    "maple": {
+      "name": "Maple Trail",
+      "desc": "Move your desktop icons to open clearings. Nearby clearings connect into trails that foxes explore.",
+      "groups": [
+        "Woodland life",
+        "Light and breeze"
+      ],
+      "params": {
+        "mapleTrees": {
+          "label": "Forest trees",
+          "hint": "Maples, oaks and pines grow along the trails.",
+          "unit": ""
+        },
+        "ferns": {
+          "label": "Fern clusters",
+          "hint": "Ferns and mossy stones along the trails.",
+          "unit": ""
+        },
+        "mushrooms": {
+          "label": "Mushrooms",
+          "hint": "Small woodland mushrooms.",
+          "unit": ""
+        },
+        "fallingLeaves": {
+          "label": "Falling leaves",
+          "hint": "Maple leaves turn and drift with the wind.",
+          "unit": ""
+        },
+        "pinecones": {
+          "label": "Pinecones",
+          "hint": "Pinecones collect beneath pines and along nearby trails. Foxes sometimes stop to sniff them.",
+          "unit": ""
+        },
+        "signposts": {
+          "label": "Wooden signs",
+          "hint": "Small wooden signs stand beside trails and point toward the more open stretch.",
+          "unit": ""
+        },
+        "foxes": {
+          "label": "Foxes",
+          "hint": "Foxes walk, sniff and rest on the trails.",
+          "unit": ""
+        },
+        "fireflies": {
+          "label": "Fireflies",
+          "hint": "Warm points of light after dusk.",
+          "unit": ""
+        },
+        "lighting": {
+          "label": "Time of day",
+          "hint": "Morning light filters through the canopy. Fireflies appear after dusk.",
+          "options": [
+            "Woodland morning",
+            "Autumn sunset",
+            "Firefly moonlight"
+          ]
+        },
+        "trailWidth": {
+          "label": "Clearing width",
+          "hint": "Adjust the reach of the clearings around your icons."
+        },
+        "wind": {
+          "label": "Breeze speed",
+          "hint": "Controls the sway of the canopy and the falling leaves."
+        }
+      }
+    },
     "beach": {
       "name": "Beach",
       "desc": "Warm sand, clear shallows and a shoreline shaped by your icons.",

@@ -28,7 +28,7 @@ static class ThemeCatalogTests
                 var t=(Dictionary<string,object>)item;string id=(string)t["id"];
                 Check(Themes.Available(args[0],id),"Unavailable catalog entry: "+id);count++;
             }
-            Check(count==2,"Expected only meadow and beach");
+            Check(count==3 && Themes.Available(args[0],"maple"),"Expected meadow, beach and maple");
             Check(!Themes.Available(args[0],"does-not-exist"),"Unknown ID allowed");
             File.WriteAllText(Path.Combine(scratch,"good.html"),"<canvas></canvas>");
             Manifest(scratch,Entry("valid","good.html")+","+Entry("escape","../outside.html")+","+Entry("missing","missing.html")+","+Entry("url","https://example.com/theme.html"));

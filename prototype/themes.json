@@ -361,6 +361,150 @@
           ]
         }
       ]
+    },
+    {
+      "id": "maple",
+      "adaptive": true,
+      "name": "枫林小径",
+      "desc": "挪动桌面图标，林间就会让出空地。相邻的空地连成小径，小狐狸沿路穿行。",
+      "page": "maple.html",
+      "status": "ready",
+      "product": "free",
+      "thumb": "url(thumbs/maple.webp) center / cover no-repeat, #586451",
+      "thumbSource": "render",
+      "groups": [
+        {
+          "name": "林间景物",
+          "kind": "extras",
+          "params": [
+            {
+              "key": "mapleTrees",
+              "label": "林木",
+              "hint": "沿小径生长的枫树、橡树与松树",
+              "min": 0,
+              "max": 70,
+              "step": 1,
+              "default": 22,
+              "unit": "棵",
+              "element": true
+            },
+            {
+              "key": "ferns",
+              "label": "蕨丛",
+              "hint": "小径边缘的蕨叶与苔石",
+              "min": 0,
+              "max": 50,
+              "step": 1,
+              "default": 12,
+              "unit": "丛",
+              "element": true
+            },
+            {
+              "key": "mushrooms",
+              "label": "蘑菇",
+              "hint": "藏在林地里的彩色小蘑菇",
+              "min": 0,
+              "max": 30,
+              "step": 1,
+              "default": 7,
+              "unit": "丛",
+              "element": true
+            },
+            {
+              "key": "fallingLeaves",
+              "label": "落叶",
+              "hint": "随风翻转飘落的枫叶",
+              "min": 0,
+              "max": 60,
+              "step": 1,
+              "default": 15,
+              "unit": "片",
+              "element": true
+            },
+            {
+              "key": "pinecones",
+              "label": "松果",
+              "hint": "散在松树下和附近的路沿，小狐狸路过时偶尔会停下来嗅闻。",
+              "min": 0,
+              "max": 18,
+              "step": 1,
+              "default": 6,
+              "unit": "组",
+              "element": true
+            },
+            {
+              "key": "signposts",
+              "label": "木路标",
+              "hint": "立在小径边缘，指向较开阔的路段。",
+              "min": 0,
+              "max": 5,
+              "step": 1,
+              "default": 2,
+              "unit": "座",
+              "element": true
+            },
+            {
+              "key": "foxes",
+              "label": "小狐狸",
+              "hint": "在空地和小径上走动、嗅闻和休息",
+              "min": 0,
+              "max": 3,
+              "step": 1,
+              "default": 1,
+              "unit": "只",
+              "element": true
+            },
+            {
+              "key": "fireflies",
+              "label": "萤火虫",
+              "hint": "暮色和月夜中的暖色微光",
+              "min": 0,
+              "max": 36,
+              "step": 1,
+              "default": 9,
+              "unit": "只",
+              "element": true
+            }
+          ]
+        },
+        {
+          "name": "光线与微风",
+          "kind": "environment",
+          "params": [
+            {
+              "key": "lighting",
+              "label": "光线时段",
+              "hint": "清晨的光穿过树冠，月夜里萤火虫会亮起来。",
+              "options": [
+                "林间晨光",
+                "枫林晚霞",
+                "萤火月夜"
+              ],
+              "default": 0
+            },
+            {
+              "key": "trailWidth",
+              "label": "图标空地宽度",
+              "hint": "扩大或缩小图标周围的林间空地。",
+              "min": 32,
+              "max": 105,
+              "step": 1,
+              "default": 54,
+              "unit": "px"
+            },
+            {
+              "key": "wind",
+              "label": "微风速度",
+              "hint": "调整树冠摇曳和落叶的速度。",
+              "min": 0,
+              "max": 2,
+              "step": 0.05,
+              "default": 0.85,
+              "format": "times"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

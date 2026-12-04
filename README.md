@@ -1,16 +1,17 @@
 # Dynamic Live Wallpaper — Refactored
 
-基于 [BLEZZ0102/Deskland](https://github.com/BLEZZ0102/Deskland) 的独立修改版（0.3.7），保留 **草地** 和 **沙滩** 两个自适应动态壁纸主题。移动桌面图标后，草地上的云团和沙滩的岸线会随图标位置平滑改变。
+基于 [BLEZZ0102/Deskland](https://github.com/BLEZZ0102/Deskland) 的独立修改版（0.3.8），提供 **草地**、**沙滩** 和 **枫林小径**。移动桌面图标会改变草地云团、沙滩岸线和枫林小径。
 
-两个主题都有白天、傍晚和月夜光线。草地保留原版小猫与放风筝的孩子，沙滩增加了沿海岸散步的人物，可在设置中开关。
+三个主题都有白天、傍晚和月夜光线。枫林小径会为图标让出空地，相邻的空地连成小径。小狐狸沿路行走、嗅闻和休息，月夜有萤火虫。草地保留原版小猫与放风筝的孩子，沙滩增加了沿海岸散步的人物，可在设置中开关。枫林的插画和动作帧见[素材记录](docs/maple-art.md)。
 
-| 草地可调元素 | 沙滩可调元素 |
-| --- | --- |
-| 鲜花、蘑菇 | 遮阳伞、贝壳 |
-| 蝴蝶、萤火虫 | 海星、螃蟹 |
-| 兔子、风车 | 帆船、海龟 |
+| 草地可调元素 | 沙滩可调元素 | 枫林可调元素 |
+| --- | --- | --- |
+| 鲜花、蘑菇 | 遮阳伞、贝壳 | 林木、蕨丛 |
+| 蝴蝶、萤火虫 | 海星、螃蟹 | 蘑菇、落叶 |
+| 兔子、风车 | 帆船、海龟 | 小狐狸、萤火虫 |
+| | | 松果、木路标 |
 
-在实时预览的「元素」页签调节数量；设为 **0** 即隐藏。「环境」页签可以切换光线，调节云层、海岸与浅海。设置按主题单独保存。分享视频优先导出 H.264 MP4，编码不可用时回退到 WebM。分享画面使用示例图标，避免显示桌面文件名。
+在实时预览的「元素」页签调节数量；设为 **0** 即隐藏。「环境」页签可以切换光线，调节当前主题的云层、浅海或林间空地与风速。设置按主题单独保存。分享视频优先导出 H.264 MP4，编码不可用时回退到 WebM。分享画面使用示例图标，避免显示桌面文件名。
 
 ## 从源码在 Windows 运行
 
@@ -38,6 +39,6 @@ npm run test:catalog
 
 ## English
 
-An independent enhancement of [BLEZZ0102/Deskland](https://github.com/BLEZZ0102/Deskland), keeping two adaptive live wallpapers: **Meadow** and **Beach**. Clouds and the shoreline shift smoothly when desktop icons move. Both scenes have daylight, dusk and moonlight presets. The settings panel offers a live preview, quantity controls for twelve scene elements, and an on/off switch for the beach walker.
+An independent enhancement of [BLEZZ0102/Deskland](https://github.com/BLEZZ0102/Deskland), with three adaptive live wallpapers: **Meadow**, **Beach** and **Maple Trail**. Move your icons to reshape the clouds, shoreline or forest clearings. In Maple Trail, nearby clearings connect and foxes explore them. All themes have daylight, dusk and moonlight presets plus independent scene controls.
 
 The Windows host reads desktop icon positions. The browser preview and built-in sharing use sample icons; video export prefers H.264 MP4 and falls back to WebM if needed. See the commands above to build, preview and test. The GPL-3.0 license and upstream attribution are retained.

@@ -237,7 +237,7 @@ function renderParam(p, value) {
   const changed = value !== p.default;
   const label = escapeHtml(p.label);
   const hint = escapeHtml(p.hint || p.label);
-  const thumbnail = p.element && SceneElements.thumbnail(p.key);
+  const thumbnail = p.element && (SceneElements.thumbnail(p.key) || MapleArt.thumbnail(p.key));
   const controlId = `${toggle ? "toggle" : count ? "count" : "range"}-${p.key}`;
   const labelAttr =
     p.options && !toggle ? `id="label-${p.key}"` : `for="${controlId}"`;
@@ -965,7 +965,7 @@ fetch("themes.json", { cache: "no-store" })
   .then(ThemeCatalog.validate)
   .then(async (reg) => {
     state.registry0 = state.registry = reg;
-    await Promise.all(reg.themes.map((theme) => SceneArt.load(theme.id)));
+    await Promise.all(reg.themes.filter((theme) => theme.id !== "maple").map((theme) => SceneArt.load(theme.id)));
     if (host) {
       host.addEventListener("message", (e) => onHost(JSON.parse(e.data)));
       send({ t: "hello" });

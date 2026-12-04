@@ -4,12 +4,13 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 import {spawn} from 'node:child_process';
+import {checkMapleWallpaper,checkMapleSettings} from './maple.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const require=createRequire(process.env.DESKLAND_TEST_PACKAGE||new URL('../package.json',import.meta.url));
 const {chromium}=require('playwright');
 const out=process.env.DESKLAND_TEST_OUTPUT||resolve(root,'../verification');await mkdir(out,{recursive:true});
 const registry=JSON.parse(await readFile(resolve(root,'prototype/themes.json'),'utf8'));
-assert.deepEqual(registry.themes.map(t=>t.id),['meadow','beach']);
+assert.deepEqual(registry.themes.map(t=>t.id),['meadow','beach','maple']);
 const server=spawn(process.execPath,['prototype/serve.mjs'],{cwd:root,env:{...process.env,DESKLAND_PORT:'5191'},windowsHide:true,stdio:'pipe'});
 const errors=[],checks=[];let browser;
 try{
@@ -20,6 +21,12 @@ try{
   const url='http://127.0.0.1:5191';
   const rectangles=[];for(let c=0;c<5;c++)for(let r=0;r<7;r++)rectangles.push([c*76+4,r*106+8,c*76+76,r*106+101]);
   for(const theme of registry.themes){
+    if(theme.id==='maple'){
+      await checkMapleWallpaper(context,url,theme);
+      checks.push({theme:theme.id,connectedTrails:'pass',groupDrag:'pass',fox:'pass',snapshot:'pass'});
+      console.log('PASS Maple Trail geometry, movement and sharing');
+      continue;
+    }
     const extras=theme.groups.find(g=>g.kind==='extras').params;
     await page.goto(`${url}/${theme.page}?preview=1`);
     await page.waitForFunction(()=>typeof SceneElements!=='undefined'&&SceneElements.inspect()&&typeof frameN!=='undefined'&&frameN>2,null,{timeout:30000});
@@ -143,7 +150,7 @@ try{
     console.log('PASS elements '+theme.id);
   }
   await page.goto(url+'/settings.html');await page.waitForSelector('html.ready');
-  assert.equal(await page.locator('.theme').count(),2);
+  assert.equal(await page.locator('.theme').count(),registry.themes.length);
   assert.equal(await page.locator('[data-filter]').count(),0);
   await page.locator('[data-id="meadow"]').click();
   await page.waitForFunction(()=>document.querySelector('#preview').contentWindow.SceneElements?.inspect()?.requested.flowers!==undefined);
@@ -213,6 +220,7 @@ try{
   await page.emulateMedia({colorScheme:'light'});
   await page.setViewportSize({width:600,height:850});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Layout overflow');
   await page.setViewportSize({width:1440,height:900});
+  await checkMapleSettings(page);
   // Real wall bridge: pause-before-icons, snapshot and a 12-second video with the extras.
   await page.close();
   const wall=await context.newPage();await wall.setViewportSize({width:960,height:600});wall.on('pageerror',e=>errors.push(e.message));
@@ -251,7 +259,7 @@ try{
   await wall.close();checks.push({settings:'steppers, typed counts, clear, restore, persistence, bilingual UI',result:'pass'},{sharing:'pause, snapshot and 12-second video',result:'pass',videoBytes:video.size});
   assert.equal((await fetch(url+'/scenes/aurora.html')).status,404);
   assert.deepEqual(errors,[],'Browser errors');
-  await writeFile(resolve(out,'browser-results.json'),JSON.stringify({passed:true,themes:2,checks,errors},null,2));
-  console.log('PASS two themes, 12 extra element types, controls, terrain and sharing');
+  await writeFile(resolve(out,'browser-results.json'),JSON.stringify({passed:true,themes:registry.themes.length,checks,errors},null,2));
+  console.log('PASS three themes, controls, desktop adaptation and sharing');
 }catch(error){await writeFile(resolve(out,'browser-results.json'),JSON.stringify({passed:false,checks,errors,error:error.stack},null,2));throw error;}
 finally{if(browser)await browser.close();server.kill();}

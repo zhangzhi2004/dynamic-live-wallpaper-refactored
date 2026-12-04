@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>枫林小径 · Maple Trail</title>
+  <style>
+    html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#374737}
+    canvas,#sample-icons{position:absolute;inset:0;width:100%;height:100%}
+    #sample-icons{pointer-events:none}
+    .sample-icon{position:absolute;display:grid;align-content:start;justify-items:center;gap:6px;padding-top:2px;box-sizing:border-box;touch-action:none}
+    .sample-icon i{display:block;width:42%;aspect-ratio:1;background:linear-gradient(145deg,#fff4d0,#e2be7b);border-radius:4px;box-shadow:0 2px 5px #382a21ac}
+    .sample-icon:nth-child(3n) i{background:linear-gradient(145deg,#edf3e7,#b1c5b8)}
+    .sample-icon:nth-child(3n+1) i{background:linear-gradient(145deg,#f3eee9,#c9bdbe)}
+    .sample-icon b{width:69%;height:6px;border-radius:8px;background:#fffaf0;box-shadow:0 1px 4px #35271fd9}
+  </style>
+  <script defer src="terrain-field.js"></script>
+  <script defer src="maple-art.js?v=0.3.8"></script>
+  <script defer src="maple-ground.js?v=0.3.8"></script>
+  <script defer src="maple.js?v=0.3.8"></script>
+  <script defer src="share.js"></script>
+</head>
+<body>
+  <canvas id="forest" aria-label="枫林小径 · Maple Trail"></canvas>
+  <div id="sample-icons"></div>
+</body>
+</html>
