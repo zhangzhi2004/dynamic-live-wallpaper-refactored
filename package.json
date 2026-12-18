@@ -1,11 +1,12 @@
 {
   "name": "deskland-local-themes",
   "private": true,
-  "version": "0.3.8",
+  "version": "0.3.10",
   "type": "module",
   "scripts": {
     "preview": "node prototype/serve.mjs",
-    "test": "node tests/browser.mjs",
+    "test": "node tests/terrain.mjs && node tests/browser.mjs",
+    "test:terrain": "node tests/terrain.mjs",
     "test:catalog": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-catalog.ps1",
     "build:video": "esbuild tools/video-export.mjs --bundle --minify --format=esm --legal-comments=inline --outfile=prototype/video-export.mjs"
   },

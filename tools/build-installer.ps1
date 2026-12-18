@@ -35,22 +35,26 @@ $NsisCompiler = [IO.Path]::GetFullPath($NsisCompiler)
 $WebView2Bootstrapper = [IO.Path]::GetFullPath($WebView2Bootstrapper)
 
 # A fixed source list prevents other editions or private working files entering this package.
-$sources = @('.gitattributes', '.gitignore', 'AGENTS.md', 'LICENSE', 'NOTICE', 'README.md', 'THIRD_PARTY_NOTICES.md', 'TRADEMARKS.md',
-    'host\DesktopHost.cs', 'host\DesklandPreview.ico', 'host\README.md', 'host\app.manifest', 'host\build.ps1', 'host\inspect.ps1',
+$readmeImages = @('docs\images\adaptive-demo.webp', 'docs\images\three-themes.webp',
+    'docs\images\characters.webp', 'docs\images\settings.webp')
+$sources = @('.gitattributes', '.gitignore', 'AGENTS.md', 'LICENSE', 'NOTICE', 'README.md', 'LOCAL_CHANGES.md', 'THIRD_PARTY_NOTICES.md', 'TRADEMARKS.md',
+    'host\DesktopHost.cs', 'host\Themes.cs', 'host\DesklandPreview.ico', 'host\README.md', 'host\app.manifest', 'host\build.ps1', 'host\inspect.ps1',
     'tools\build-installer.ps1', 'tools\installer.nsi', 'tools\version.json', 'tools\video-export.mjs',
-    'tools\test-catalog.ps1', 'tests\ThemeCatalogTests.cs', 'tests\browser.mjs', 'tests\maple.mjs',
-    'package.json', 'package-lock.json', 'docs\painted-elements.md', 'docs\maple-art.md')
+    'tools\test-catalog.ps1', 'tests\ThemeCatalogTests.cs', 'tests\browser.mjs', 'tests\maple.mjs', 'tests\terrain.mjs',
+    'package.json', 'package-lock.json', 'docs\painted-elements.md', 'docs\maple-art.md', 'docs\illustration-039.md',
+    'prototype\assets\wildlife-poses.webp') + $readmeImages
 $themeFiles = @('flat.html', 'meadow.html', 'settings.html', 'thumbs-data.js', 'share.js', 'serve.mjs', 'themes.json', 'beach-palms.js', 'beach-walker.js', 'meadow-boy.js', 'meadow-cat.js',
-    'terrain-field.js', 'maple.html', 'maple.js', 'maple-art.js', 'maple-ground.js',
-    'assets\maple-grove.webp', 'assets\maple-fox.webp', 'assets\maple-understory.webp',
+    'terrain-field.js', 'scene-pace.js', 'scene-camera.js', 'ground-brush.js', 'maple.html', 'maple.js', 'maple-art.js', 'maple-ground.js',
+    'assets\maple-grove.webp', 'assets\maple-kit-action.webp', 'assets\maple-understory.webp',
+    'assets\nature-details.webp', 'assets\beach-comber-icon.webp',
     'assets\maple-icons\red.webp', 'assets\maple-icons\fern.webp', 'assets\maple-icons\mushroom.webp',
-    'assets\maple-icons\fox.webp', 'assets\maple-icons\leaf.webp', 'assets\maple-icons\firefly.webp',
+    'assets\maple-icons\kit.webp', 'assets\maple-icons\leaf.webp', 'assets\maple-icons\firefly.webp',
     'assets\maple-icons\pinecone.webp', 'assets\maple-icons\signpost.webp',
-    'settings.css', 'settings.js', 'theme-catalog.js', 'elements\scene-art.js', 'elements\scene-elements.js', 'video-export.mjs',
+    'settings.css', 'settings.js', 'preview-icons.js', 'theme-catalog.js', 'elements\scene-cast.js', 'elements\scene-art.js', 'elements\scene-elements.js', 'video-export.mjs',
     'i18n\en.json', 'i18n\zh-CN.json', 'thumbs\beach.webp', 'thumbs\meadow.webp',
     'assets\beach-coconut-palm-v2.png', 'assets\beach-coconut-palm-curved.png', 'assets\beach-coconut-palm-airy.png', 'assets\beach-coconut-palm-windswept.png', 'assets\beach-coconut-palm-arch.png',
     'assets\meadow-black-kitten.png', 'assets\meadow-kite-boy-level-face.png', 'assets\meadow-kite-boy-diagonal-run.png',
-    'assets\meadow-painted-elements.png', 'assets\beach-painted-elements.png', 'assets\beach-straw-hat-walker.png')
+    'assets\meadow-painted-elements.png', 'assets\beach-painted-elements.png', 'assets\beach-comber-action.webp')
 $themes = (Get-Content -LiteralPath (Join-Path $root 'prototype\themes.json') -Raw -Encoding UTF8 | ConvertFrom-Json).themes
 $ready = @($themes | Where-Object { $_.status -eq 'ready' })
 if ($themes.Count -ne 3 -or $ready.Count -ne 3 -or (($ready.id | Sort-Object) -join ',' -ne 'beach,maple,meadow')) {
@@ -75,7 +79,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory($sourceStage, (Join-Path $payload 'Deskland-source.zip'))
 # Only program data is installed. The accompanying ZIP contains the exact corresponding source.
 $runtimeFiles = @('host\bin\Deskland.exe', 'host\bin\DesklandPreview.ico', 'host\bin\Microsoft.Web.WebView2.Core.dll', 'host\bin\Microsoft.Web.WebView2.WinForms.dll', 'host\bin\WebView2Loader.dll')
-$installFiles = @('LICENSE', 'NOTICE', 'README.md', 'THIRD_PARTY_NOTICES.md', 'TRADEMARKS.md') + @($themeFiles | Where-Object { $_ -ne 'serve.mjs' } | ForEach-Object { 'prototype\' + $_ }) + $runtimeFiles
+$installFiles = @('LICENSE', 'NOTICE', 'README.md', 'THIRD_PARTY_NOTICES.md', 'TRADEMARKS.md') + $readmeImages + @($themeFiles | Where-Object { $_ -ne 'serve.mjs' } | ForEach-Object { 'prototype\' + $_ }) + $runtimeFiles
 foreach ($file in $installFiles) {
     $target = Join-Path $payload $file
     New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null

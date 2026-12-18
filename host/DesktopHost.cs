@@ -72,16 +72,15 @@ static class Program
         // 24H2+ 的挂法：默认做 Progman 的分层子窗口（换系统壁纸时会闪一下）；
         //   --defview：挂进图标层里、图标列表之下（实验：实测画不出来）；--legacy：挂进 WorkerW（换壁纸时会被连带销毁）
         string attach = "progman";
-        bool autostart = false;                           // --autostart：开机自动启动，不弹设置窗口
+        bool background = fromAutostart || Array.IndexOf(args, "--background") >= 0;
         foreach (string a in args)
         {
             if (a == "--legacy") attach = "legacy";
             else if (a == "--defview") attach = "defview";
-            else if (a == "--autostart") autostart = true;
             else if (!a.StartsWith("--")) pageDir = a;
         }
         WallpaperForm.AttachMode = attach;
-        Application.Run(new HostContext(pageDir, !autostart));
+        Application.Run(new HostContext(pageDir, !background));
         GC.KeepAlive(mutex);
     }
 }
@@ -334,7 +333,7 @@ class HostContext : ApplicationContext
     public HostContext(string pageDir, bool showSettings)
     {
         this.pageDir = pageDir;
-        Log.Write("启动，页面目录：" + pageDir + (showSettings ? "" : "（开机自动启动）"));
+        Log.Write("启动，页面目录：" + pageDir + (showSettings ? "" : "（后台）"));
         if (showSettings) autoStartSw = AutoStartCheck.Detect(IsAutoStart());
         Settings.Load();
         I18n.Load(pageDir, Settings.Lang);
@@ -475,6 +474,7 @@ class HostContext : ApplicationContext
             case "hello":
                 Rectangle scr = Screen.PrimaryScreen.Bounds;
                 settingsWin.Post(Json.Stringify(Json.Obj("t", "init", "theme", Settings.Theme, "params", Settings.Params,
+                    "desktopState", form == null ? "loading" : form.LoadState,
                     "screen", Json.Obj("w", scr.Width, "h", scr.Height), "autostart", IsAutoStart(),
                     "autostartWarn", autoStartSw != null, "autostartSw", autoStartSw ?? "",
                     "lang", Settings.Lang, "langEff", I18n.Code, "langSys", I18n.Sys)));
@@ -506,12 +506,17 @@ class HostContext : ApplicationContext
                 string id = m["id"] as string;
                 if (id == null || !ThemeAllowed(id))
                 {
-                    settingsWin.Post(Json.Stringify(Json.Obj("t", "themeChanged", "id", Settings.Theme)));
+                    settingsWin.Post(Json.Stringify(Json.Obj("t", "themeChanged", "id", Settings.Theme, "desktopState", form == null ? "loading" : form.LoadState)));
                     Log.Write("拒绝不存在或无法加载的主题：" + (id ?? "null"));
                     return;
                 }
                 string page = Themes.PageFor(pageDir, id);
-                if (page == null || id == Settings.Theme) return;
+                if (page == null) return;
+                if (id == Settings.Theme)
+                {
+                    if (form != null && form.LoadState == "failed") form.LoadPage(page);
+                    return;
+                }
                 Settings.Theme = id;
                 SaveSoon();
                 if (form != null) form.LoadPage(page);
@@ -539,6 +544,9 @@ class HostContext : ApplicationContext
             case "shareVideo":
                 if (form == null) { PostShareResult(false, null, I18n.T("errNotReady")); break; }
                 form.RequestRecording(OnShareVideo);
+                break;
+            case "cancelRecord":
+                if (form != null) form.Post("{\"t\":\"cancelRecord\"}");
                 break;
             case "openShare":
                 if (lastShare != null && File.Exists(lastShare)) Process.Start(lastShare);
@@ -603,6 +611,11 @@ class HostContext : ApplicationContext
     // 设置页用 https://share.local/文件名 直接播放
     void OnShareVideo(string mime, string poster, string video, string err)
     {
+        if (mime == "cancelled")
+        {
+            if (settingsWin != null) settingsWin.Post("{\"t\":\"recordCancelled\"}");
+            return;
+        }
         if (err != null || video == null) { PostShareResult(false, null, err ?? I18n.T("errNoVideo")); Log.Write("录分享动画失败：" + err); return; }
         try
         {
@@ -784,6 +797,11 @@ class HostContext : ApplicationContext
         }
         form = new WallpaperForm(pageDir, page, manualPause);
         form.SettingsJson = SettingsMessage;
+        form.SceneState += delegate(string status)
+        {
+            if (settingsWin != null)
+                settingsWin.Post(Json.Stringify(Json.Obj("t", "desktopState", "id", Settings.Theme, "status", status)));
+        };
         form.IconsChanged += delegate(string json) { if (settingsWin != null) settingsWin.Post(json); };
         form.RecordProgress += delegate(string p) { if (settingsWin != null) settingsWin.Post("{\"t\":\"recProgress\",\"p\":" + p + "}"); };
         form.HandleDestroyed += OnFormGone;
@@ -909,8 +927,12 @@ class SettingsForm : Form
         Icon = AppIcon.Create();
         StartPosition = FormStartPosition.CenterScreen;
         float s = Native.GetDpiForSystem() / 96f;       // 进程按物理像素工作，窗口尺寸要自己按缩放比例算
-        ClientSize = new Size((int)(1120 * s), (int)(800 * s));     // 左侧主题与实时风景，右侧元素 / 环境调节栏
-        MinimumSize = new Size((int)(940 * s), (int)(680 * s));
+        // Account for the non-client frame at 125–200% display scaling.
+        var area = Screen.PrimaryScreen.WorkingArea;
+        int maxW = Math.Max(320, area.Width - (int)(40 * s));
+        int maxH = Math.Max(320, area.Height - (int)(62 * s));
+        ClientSize = new Size(Math.Min((int)(1200 * s), maxW), Math.Min((int)(824 * s), maxH));
+        MinimumSize = new Size(Math.Min((int)(900 * s), maxW), Math.Min((int)(608 * s), maxH));
         BackColor = Color.White;
 
         web = new WebView2();
@@ -1008,6 +1030,12 @@ class WallpaperForm : Form
     public Func<string> SettingsJson;                   // 页面就绪时先发给它的设置消息
     public event Action<string> IconsChanged;           // 图标变化时转给设置窗口的预览
     public string LastIcons { get { return lastIcons; } }
+    public event Action<string> SceneState;
+    string loadState = "loading", pageUrl;
+    public string LoadState { get { return loadState; } }
+    int loadId;
+    bool retried;
+    readonly Stopwatch loading = new Stopwatch();
     protected override bool ShowWithoutActivation { get { return true; } }
 
     public WallpaperForm(string pageDir, string page, bool manualPause)
@@ -1036,7 +1064,11 @@ class WallpaperForm : Form
         iconChangeTimer.Tick += delegate { PollIcons(); };
         fgTimer = new System.Windows.Forms.Timer();
         fgTimer.Interval = 500;
-        fgTimer.Tick += delegate { PollForeground(); };
+        fgTimer.Tick += delegate
+        {
+            PollForeground();
+            if (loading.IsRunning && loading.ElapsedMilliseconds > 12000) LoadFailed("timeout");
+        };
     }
 
     public void SetManualPause(bool v) { manualPause = v; PollForeground(); }
@@ -1092,7 +1124,8 @@ class WallpaperForm : Form
     void OnRecord(string msg)
     {
         string[] p = msg.Split(new[] { '|' }, 4);
-        if (p.Length >= 3 && p[1] == "error") FinishRecord(null, null, null, msg.Substring(13));
+        if (p.Length >= 2 && p[1] == "cancelled") FinishRecord("cancelled", null, null, null);
+        else if (p.Length >= 3 && p[1] == "error") FinishRecord(null, null, null, msg.Substring(13));
         else if (p.Length < 4) FinishRecord(null, null, null, I18n.T("errBadData"));
         else FinishRecord(p[1], p[2], p[3], null);
     }
@@ -1105,10 +1138,7 @@ class WallpaperForm : Form
     }
     public void Reload()
     {
-        if (web.CoreWebView2 == null) return;
-        try { web.CoreWebView2.Reload(); }
-        catch (InvalidOperationException ex) { WebDead(ex); }
-        catch (COMException ex) { WebDead(ex); }
+        LoadPage(page);
     }
     public void Post(string json)
     {
@@ -1126,14 +1156,39 @@ class WallpaperForm : Form
         Log.Write("WebView2 失效（运行时更新或进程退出），重新挂载壁纸窗口：" + ex.Message);
         Shutdown();
     }
-    string PageUrl { get { return "https://app.local/" + page + "?wallpaper=1"; } }
+    void SetLoadState(string value)
+    {
+        loadState = value;
+        if (value != "loading") loading.Stop();
+        if (SceneState != null) SceneState(value);
+    }
+
+    void LoadFailed(string reason)
+    {
+        if (shuttingDown || loadState == "failed") return;
+        Log.Write("壁纸绘制失败：" + page + " " + reason + (retried ? "" : "，重试一次"));
+        if (retried) SetLoadState("failed");
+        else NavigateScene(true);
+    }
 
     // 切换主题：换页面；新页面就绪后会重新收到设置和图标
     public void LoadPage(string newPage)
     {
         page = newPage;
+        NavigateScene(false);
+    }
+
+    void NavigateScene(bool retry)
+    {
+        retried = retry;
+        if (recordDone != null) FinishRecord("cancelled", null, null, null);
+        if (snapshotDone != null) FinishSnapshot(null, null, I18n.T("errNotReady"));
+        SetLoadState("loading");
         if (web.CoreWebView2 == null) return;
-        try { web.CoreWebView2.Navigate(PageUrl); }
+        pageUrl = "https://app.local/" + page + "?wallpaper=1&v=" +
+                  Uri.EscapeDataString(Application.ProductVersion) + "&load=" + (++loadId);
+        loading.Restart();
+        try { web.CoreWebView2.Navigate(pageUrl); }
         catch (InvalidOperationException ex) { WebDead(ex); }
         catch (COMException ex) { WebDead(ex); }
     }
@@ -1164,15 +1219,44 @@ class WallpaperForm : Form
             // 一键分享：页面画好分享图后发来 "snapshot|缩略图|整张 PNG"（都是 data URL；整张图很大，不走 JSON）
             core.WebMessageReceived += delegate(object s, CoreWebView2WebMessageReceivedEventArgs a)
             {
+                // A late message from the outgoing theme must never acknowledge its replacement.
+                if (shuttingDown || a.Source != pageUrl) return;
                 string msg = null;
                 try { msg = a.TryGetWebMessageAsString(); } catch { }
+                if (msg == null) return;
+                if (msg.StartsWith("painted|") || msg.StartsWith("sceneError|"))
+                {
+                    var parts = msg.Split(new[] { '|' }, 4);
+                    if (parts.Length != 4 || parts[1] != loadId.ToString() || parts[2] != page) return;
+                    if (parts[0] == "sceneError") LoadFailed(parts[3]);
+                    else if (loading.IsRunning)
+                    {
+                        Log.Write("壁纸首帧：" + page + " " + parts[3] + " " + loading.ElapsedMilliseconds + "ms");
+                        SetLoadState("applied");
+                    }
+                    return;
+                }
                 if (msg != null && msg.StartsWith("snapshot|")) { OnSnapshot(msg); return; }
-                if (msg != null && msg.StartsWith("recprogress|")) { if (RecordProgress != null) RecordProgress(msg.Substring(12)); return; }
+                if (msg != null && msg.StartsWith("recprogress|"))
+                {
+                    // Software rendering can take longer than the clip. Time out only if progress stalls.
+                    if (recordTimeout != null)
+                    {
+                        recordTimeout.Stop();
+                        recordTimeout.Start();
+                        if (RecordProgress != null) RecordProgress(msg.Substring(12));
+                    }
+                    return;
+                }
                 if (msg != null && msg.StartsWith("record|")) { OnRecord(msg); return; }
+                if (msg != "ready") return;
                 if (SettingsJson != null) core.PostWebMessageAsString(SettingsJson());
-                lastIcons = ""; lastPause = -1; PollIcons(); PollForeground();
+                lastIcons = ""; lastPause = -1;
+                PollIcons();
+                if (lastIcons == "") Post("{\"t\":\"icons\",\"vis\":false,\"r\":[]}");
+                PollForeground();
             };
-            core.Navigate(PageUrl);
+            NavigateScene(false);
             iconTimer.Start();
             fgTimer.Start();
             Log.Write("WebView2 就绪：" + core.Environment.BrowserVersionString);

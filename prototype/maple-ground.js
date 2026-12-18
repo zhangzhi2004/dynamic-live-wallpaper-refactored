@@ -14,8 +14,9 @@ window.MapleGround = function createMapleGround(canvas) {
   compile(gl.FRAGMENT_SHADER, `#version 300 es
     precision highp float;
     uniform highp sampler2D uField;
-    uniform sampler2D uPaper;
+    uniform sampler2D uPaper,uEarth,uTurf;
     uniform vec2 uSize,uPixels,uGrid,uPalette;
+    uniform vec3 uCamera;
     uniform float uBlend,uGridStep,uTime,uSeed;
     out vec4 outColor;
 
@@ -47,7 +48,8 @@ window.MapleGround = function createMapleGround(canvas) {
     }
     void main() {
       vec2 uv=vec2(gl_FragCoord.x/uPixels.x,1.-gl_FragCoord.y/uPixels.y);
-      vec2 p=uv*uSize;
+      vec2 p=uCamera.xy+uv*uSize/uCamera.z;
+      uv=p/uSize;
       vec4 broad=pigment(p,1460.);
       vec4 medium=pigment(p+vec2(137.,81.),468.);
       vec4 tooth=pigment(p,114.);
@@ -55,10 +57,10 @@ window.MapleGround = function createMapleGround(canvas) {
       vec2 wind=vec2(1.5,-.8)*uTime;
       float breeze=pigment(p*.73+wind,970.).r;
       vec3 relief=terrainAt(p);
-      float d=relief.x+13.*(medium.g-.5)+7.*(tooth.b-.5);
+      float d=relief.x+10.*(medium.g-.5)+8.3*(tooth.b-.5)+5.*(dryBrush.g-.5);
       float facing=.5+.5*dot(normalize(relief.yz+vec2(.0001)),vec2(-.62,-.78));
-      float soft=max(1.,uSize.x/uPixels.x);
-      float lawnMask=smoothstep(-2.-soft,7.+soft,d);
+      float soft=max(.66,uSize.x/(uPixels.x*uCamera.z));
+      float lawnMask=smoothstep(-1.-soft,2.7+soft,d);
       float shoulders=smoothstep(-7.,5.,d)*(1.-smoothstep(5.,26.,d));
       float lit=smoothstep(.18,.85,.44*broad.r+.32*broad.g+.24*medium.b);
       // Broad bands of light share the direction of the tree shadows. Small
@@ -71,10 +73,10 @@ window.MapleGround = function createMapleGround(canvas) {
       float lowWash=smoothstep(.42,.78,broad.b)*smoothstep(.30,.72,medium.r);
       float leafWash=smoothstep(.48,.80,medium.g*broad.g*1.53);
       vec3 meadow=lightAt(
-        mix(vec3(.578,.682,.432),vec3(.775,.803,.578),lit),
+        mix(vec3(.439,.591,.365),vec3(.807,.791,.438),lit),
         mix(vec3(.435,.471,.335),vec3(.763,.684,.455),lit),
-        mix(vec3(.095,.197,.243),vec3(.226,.371,.394),lit));
-      vec3 moss=lightAt(vec3(.385,.571,.423),vec3(.42,.476,.326),vec3(.103,.24,.29));
+        mix(vec3(.071,.145,.229),vec3(.226,.371,.394),lit));
+      vec3 moss=lightAt(vec3(.245,.429,.291),vec3(.42,.476,.326),vec3(.103,.24,.29));
       meadow=mix(meadow,moss,lowWash*.53);
       vec3 mossTips=lightAt(vec3(.725,.777,.501),vec3(.751,.665,.435),vec3(.308,.415,.367));
       float mossIslands=smoothstep(.43,.76,.56*dryBrush.r+.27*medium.g+.17*broad.g);
@@ -84,54 +86,61 @@ window.MapleGround = function createMapleGround(canvas) {
       meadow=mix(meadow,fallenLeaves,leafWash*.55);
       meadow+=vec3(.047,.053,.028)*(breeze-.5);
 
-      float footpathWash=.27*broad.b+.54*medium.r+.19*tooth.g;
+      // A pale, compacted crown falls away to a lower ochre shoulder.
+      // Let the distance field wear away the grass; keep the pigment fixed
+      // when two paths merge or a shortcut closes.
+      vec2 local=p/384.+vec2(uSeed*.037,uSeed*.089);
+      vec2 flow=(medium.rg-.5)*.023+(tooth.gb-.5)*.006;
+      vec4 turf=texture(uTurf,local+flow);
+      vec4 earth=texture(uEarth,local-flow+vec2(.08,.4));
+      vec4 fine=texture(uEarth,mat2(.93,1.44,-1.44,.93)*local+vec2(.3,.7));
+      float speck=.46*medium.r+.34*tooth.g+.20*dryBrush.r;
+      float packedSoil=1.-smoothstep(-24.,-3.,d+8.*(speck-.5));
+      float tread=smoothstep(.24,.78,.34*broad.b+.46*medium.r+.20*tooth.g);
+      float rut=smoothstep(.48,.76,.74*dryBrush.r+.26*tooth.r);
+      float bankDirt=smoothstep(-18.,-6.,d)*(1.-smoothstep(-4.,9.,d));
+      float seam=1.-smoothstep(.25,3.0+soft,abs(d+.9));
+      float bankDamp=smoothstep(-8.,-2.,d)*(1.-smoothstep(.0,3.7,d));
+      vec3 trailTint=lightAt(vec3(1.,.992,.96),vec3(1.,.81,.66),vec3(.34,.48,.64));
       vec3 path=lightAt(
-        mix(vec3(.835,.759,.595),vec3(.960,.889,.719),footpathWash),
-        mix(vec3(.708,.562,.452),vec3(.951,.746,.568),footpathWash),
-        mix(vec3(.217,.302,.355),vec3(.384,.487,.533),footpathWash));
-      float inner=smoothstep(-12.,1.,d)*(1.-smoothstep(1.,7.,d));
-      vec3 berm=lightAt(vec3(.747,.678,.466),vec3(.700,.526,.368),vec3(.259,.341,.325));
+        mix(vec3(.728,.530,.348),vec3(.937,.765,.528),tread),
+        mix(vec3(.605,.398,.294),vec3(.930,.658,.433),tread),
+        mix(vec3(.152,.229,.318),vec3(.348,.424,.466),tread));
+      vec3 center=lightAt(vec3(.965,.842,.635),vec3(.987,.782,.549),vec3(.378,.489,.593));
+      vec3 sides=lightAt(vec3(.598,.416,.264),vec3(.535,.326,.242),vec3(.119,.192,.262));
+      path=mix(path,center,(.24+.51*packedSoil)*(.53+.47*tread));
+      path=mix(path,sides,bankDirt*(.17+.36*rut));
+      path+=vec3(.068,.053,.029)*(tooth.b-.5)+vec3(.074,.072,.054)*(dryBrush.b-.5);
+      // Ochre stone chips, twigs and two-tone grit collect off the beaten track.
+      path+=(fine.rgb*trailTint-path*fine.a)*(.085+.22*speck);
+      path+=(earth.rgb*trailTint-path*earth.a)*(.19+.51*bankDirt+.18*rut);
+      float shade=bankDamp*(.045+.11*facing)*(.57+.52*tooth.r);
+      path*=1.-shade;
+      float stipple=.52*tooth.b+.48*dryBrush.g;
+      vec3 turfTint=lightAt(vec3(.972,.878,.718),vec3(1.,.746,.558),vec3(.315,.552,.787));
+      meadow=mix(meadow,meadow*vec3(.69,.85,.78),.52*smoothstep(.18,.86,broad.g));
+      meadow+=(turf.rgb*turfTint-meadow*turf.a)*(.17+.34*smoothstep(.25,.75,medium.r)+.34*shoulders);
+      meadow+=vec3(.067,.068,.038)*(tooth.r-.5);
+      float ridge=1.-smoothstep(.1,5.5+soft,abs(d-3.4));
+      meadow=mix(meadow,moss,ridge*(.41+.24*facing));
+      meadow+=mossTips*.22*ridge*(1.-facing)*smoothstep(.32,.64,stipple);
       vec3 color=mix(path,meadow,lawnMask);
-      color=mix(color,berm,shoulders*(.28+.30*medium.b));
-      color=mix(color,mix(path,berm,.36),inner*(.18+.20*medium.r));
-      float lip=smoothstep(-2.,4.,d)*(1.-smoothstep(7.,15.,d));
-      float barkInk=smoothstep(.26,.70,.60*dryBrush.g+.40*tooth.r);
-      color=mix(color,moss,lip*facing*barkInk*.26);
-      color=mix(color,mossTips,lip*(1.-facing)*barkInk*.23);
-      // Dry pigment settles in little patches beside the trail. The
-      // middle of each clearing stays easy to read under desktop labels.
-      float bankDust=smoothstep(-31.,-11.,d)*(1.-smoothstep(-7.,10.,d));
-      float granulate=smoothstep(.49,.77,.68*dryBrush.b+.32*medium.r);
-      color=mix(color,berm,bankDust*granulate*.46);
-      color+=(1.-lawnMask)*(dryBrush.r-.5)*vec3(.021,.018,.014);
-      // Sparse short pencil strokes. Their fine scale reads as paper and
-      // grasses in a full desktop and recedes in a thumbnail.
-      vec2 cell=floor(p/vec2(8.,7.));
-      float marks=grain(cell+.377);
-      vec2 q=fract(p/vec2(8.,7.))-.50;
-      q+=vec2(grain(cell+1.23)-.5,grain(cell+7.53)-.5)*.35;
-      float gust=sin(uTime*1.09-dot(p,vec2(.022,.015)));
-      float lean=mix(.15,.52,breeze)+.16*gust;
-      float blade=(1.-smoothstep(.020,.083,abs(q.x-q.y*lean)))*
-                  (1.-smoothstep(.06,.31,abs(q.y)));
-      float sibling=(1.-smoothstep(.018,.070,abs(q.x+.13+q.y*.46)))*
-                    (1.-smoothstep(.04,.22,abs(q.y+.088)));
-      float cluster=smoothstep(.27,.73,dryBrush.g);
-      float grassLine=max(blade,sibling*cluster)*smoothstep(.49,.82,marks)*
-        lawnMask*(.05+.19*medium.g+.17*shoulders)*cluster;
-      color=mix(color,moss,grassLine);
-      color=mix(color,mossTips,blade*step(q.y,-.064)*grassLine*.60);
-      float grit=grain(cell+13.43);
-      float fleck=(1.-smoothstep(.018,.13,length(q*vec2(1.,1.55))))*smoothstep(.76,.95,grit);
-      color=mix(color,berm,fleck*(.16+.23*shoulders)*(1.-lawnMask*.65));
-      float lightVeil=smoothstep(.52,.80,.39*broad.r+.28*medium.r+.33*breeze);
-      vec3 relight=lightAt(vec3(.075,.074,.043),vec3(.130,.080,.034),vec3(.037,.062,.077));
-      color+=(.56*lightVeil+.65*patchLight)*relight*(.59+.41*lawnMask);
+      color=mix(color,sides,seam*(.12+.18*stipple)*(.52+.61*facing));
+      color+=(turf.rgb*turfTint-color*turf.a)*smoothstep(-7.,2.,d)*(1.-smoothstep(4.,9.,d))*.61;
+      float lightVeil=smoothstep(.43,.77,.39*broad.r+.28*medium.r+.33*breeze);
+      vec3 relight=lightAt(vec3(.113,.093,.036),vec3(.138,.082,.034),vec3(.037,.062,.077));
+      color+=(.43*lightVeil+.76*patchLight)*relight*(.68+.32*lawnMask);
+      // Small moving openings in the canopy break up the long diagonal sunlight.
+      float shadeWash=smoothstep(.47,.78,.6*canopyBreak.g+.19*medium.r+.21*broad.b);
+      color*=1.-vec3(.163,.114,.058)*shadeWash*(.61+.39*dryBrush.g);
       vec3 air=lightAt(vec3(.760,.784,.628),vec3(.845,.689,.579),vec3(.234,.359,.442));
       color=mix(color,air,(1.-distanceFade)*(.084+.064*patchLight));
-      color+=uPalette.y*vec3(.028,.053,.067)*moonWash*(1.-lawnMask)*.66;
+      color+=uPalette.y*vec3(.074,.105,.129)*moonWash*(1.-lawnMask)*.71;
+      float rim=(1.-smoothstep(.28,4.7,abs(d-2.75)))*(.42+.58*stipple);
+      color+=uPalette.y*rim*vec3(.088,.123,.156)*(.47+.5*facing);
+      color+=uPalette.y*patchLight*vec3(.038,.057,.105);
       color+=vec3(.014,.014,.010)*(tooth.b-.5);
-      color*=1.+(grain(floor(gl_FragCoord.xy))-.5)*.018;
+      color*=1.+(grain(floor(p*max(1.,uPixels.x/uSize.x)))-.5)*.026;
       color*=1.025-.088*dot(uv-.45,uv-.45);
       outColor=vec4(clamp(color,0.,1.),1.);
     }`);
@@ -139,7 +148,7 @@ window.MapleGround = function createMapleGround(canvas) {
   if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
   const u={};
-  for(const k of ["Field","Paper","Size","Pixels","Grid","Palette","Blend","GridStep","Time","Seed"]) u[k]=gl.getUniformLocation(program,"u"+k);
+  for(const k of ["Field","Paper","Earth","Turf","Size","Pixels","Grid","Palette","Blend","GridStep","Time","Seed","Camera"]) u[k]=gl.getUniformLocation(program,"u"+k);
   const tex=(n,mode,filter)=>{
     const value=gl.createTexture();
     gl.activeTexture(gl.TEXTURE0+n); gl.bindTexture(gl.TEXTURE_2D,value);
@@ -179,6 +188,10 @@ window.MapleGround = function createMapleGround(canvas) {
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,size,size,0,gl.RGBA,gl.UNSIGNED_BYTE,tile);
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  for (const [name,slot,key] of [["soil",2,"Earth"],["grass",3,"Turf"]]) {
+    gl.activeTexture(gl.TEXTURE0+slot);
+    GroundBrush.bind(gl,GroundBrush.create(gl,name),u[key],slot);
+  }
   let packed, gridX=0,gridY=0;
   return {
     relief(a,b,cols,rows) {
@@ -192,9 +205,10 @@ window.MapleGround = function createMapleGround(canvas) {
         gridX=cols;gridY=rows;
       }
     },
-    draw(width,height,step,mix,clock,dusk,night,seed) {
+    draw(width,height,step,mix,clock,dusk,night,seed,camera) {
       gl.viewport(0,0,canvas.width,canvas.height); gl.useProgram(program);
       gl.uniform2f(u.Size,width,height); gl.uniform2f(u.Pixels,canvas.width,canvas.height);
+      gl.uniform3f(u.Camera,camera.x,camera.y,camera.zoom);
       gl.uniform2f(u.Grid,gridX,gridY); gl.uniform2f(u.Palette,dusk,night);
       gl.uniform1f(u.Blend,mix); gl.uniform1f(u.GridStep,step);
       gl.uniform1f(u.Time,clock); gl.uniform1f(u.Seed,seed%97);

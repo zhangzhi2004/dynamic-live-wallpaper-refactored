@@ -5,6 +5,33 @@
 // 用到主题页面里的：cv（画布）、draw()、icons、W、H、WALL；部分主题另有 renderLabels()、cacheOK
 // （2D 画布画的字、陆地上的画，画布大小变了要按新的大小重画）
 (function () {
+  if (SceneCamera.exporting) {
+    // Start the lazy sprite requests before the iframe's load event.
+    if (typeof createMeadowBoyScene === 'function') {
+      meadowBoyScene = createMeadowBoyScene();
+      meadowCatScene = createMeadowCatScene();
+    }
+    window.createClipRenderer = async (values, layout, width, height) => {
+      const gpu = await window.prepareClip(values, layout);
+      const start = typeof T0 === 'number' ? T0 : 0;
+      // Settle opacity and motion on the small preview buffer first.
+      for (let i = 0; i < 12; i++) frame(start + i * 90);
+      cv.width = width;
+      cv.height = height;
+      cv._scale = width / (cv.getBoundingClientRect().width || W);
+      return {
+        step(ms) {
+          if (gpu.isContextLost()) throw new Error('图形设备不可用');
+          const previous = frameN;
+          frame(start + 1080 + ms);
+          if (previous === frameN) throw new Error('动画帧未更新');
+          return cv;
+        },
+        close() { gpu.getExtension('WEBGL_lose_context')?.loseContext(); },
+      };
+    };
+    return;
+  }
   // 固定的随机数：同一个位置的图标每次编出来的样子一样
   function rnd(x, y, k) {
     let h = Math.imul(Math.round(x) | 0, 374761393) ^ Math.imul(Math.round(y) | 0, 668265263) ^ Math.imul(k + 7, 2246822519);
@@ -218,7 +245,8 @@
       ['video/webm;codecs=vp9', 'video/webm;codecs=vp8'].find(supported),
     ].filter(Boolean);
   }
-  let busy = false;
+  let busy = false, activeRecord;
+  window.desklandCancelRecord = () => activeRecord?.abort();
   window.desklandRecording = () => busy;
   // 颜色范围：浏览器录 H.264 时把画面按"全范围"（0~255）编码，只在 MP4 的 colr 里注明，码流里没写；
   // 很多播放器（还有聊天软件转码）只看码流，当成"有限范围"（16~235）来放，结果白的发白、整体变亮。
@@ -241,41 +269,107 @@
     fl.appendChild(ct); svg.appendChild(fl); document.body.appendChild(svg);
     return 'url(#deskland-limited-range)';
   }
+  // Give the clip its own world and clock. Only settings and anonymous
+  // rectangles cross the boundary. The live wallpaper may remain paused.
+  async function renderClip(encodeFrames, onProgress, signal) {
+    const box = cv.getBoundingClientRect();
+    const w = box.width || W, h = box.height || H;
+    const scale = Math.min(devicePixelRatio || 1, Math.sqrt((window.__recMaxPixels || 2e6) / (w * h)));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(2, Math.round(w * scale / 2) * 2);
+    canvas.height = Math.max(2, Math.round(h * scale / 2) * 2);
+    const context = canvas.getContext('2d', { alpha: false });
+    const values = { ...P, seed };
+    const layout = icons.map(({ x, y, w, h }) => ({ x, y, w, h }));
+    const view = document.createElement('iframe');
+    view.inert = true;
+    view.tabIndex = -1;
+    view.setAttribute('aria-hidden', 'true');
+    view.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;border:0';
+    view.style.width = w + 'px';
+    view.style.height = h + 'px';
+    view.src = location.pathname + '?preview=1&export=1';
+    let renderer, timeout, abort;
+    try {
+      renderer = await new Promise((resolve, reject) => {
+        abort = () => reject(signal.reason);
+        signal.addEventListener('abort', abort, { once: true });
+        timeout = setTimeout(() => reject(new Error('画面加载超时')), 15000);
+        view.onload = async () => {
+          try {
+            resolve(await view.contentWindow.createClipRenderer(values, layout, canvas.width, canvas.height));
+          } catch (error) { reject(error); }
+        };
+        document.body.appendChild(view);
+      });
+      clearTimeout(timeout);
+      signal.throwIfAborted();
+      const blob = await encodeFrames(canvas, ms => {
+        signal.throwIfAborted();
+        context.drawImage(renderer.step(ms), 0, 0);
+        for (const ic of layout) drawIcon(context, ic, canvas.width / w, ic.x, ic.y, 0);
+      }, { fps: 30, seconds: 12, bitrate: window.__recBitrate || 8e6, onProgress });
+      signal.throwIfAborted();
+      return { blob, mime: blob.type, poster: thumbOf(canvas, 520) };
+    } finally {
+      clearTimeout(timeout);
+      signal.removeEventListener('abort', abort);
+      view.onload = null;
+      renderer?.close();
+      view.remove();
+    }
+  }
   // 录一段：返回 Promise<{ blob, mime, poster }>；onProgress(0..1)
-  // 先等画面稳定：壁纸暂停着（比如设置窗口最大化了）就先放开跑一会儿，开场的树、房子没长好就等它长好（最多 6 秒）
   async function record(onProgress) {
     if (busy) throw new Error('上一段还在录');
     const formats = recordingFormats();
-    if (!formats.length) throw new Error('这台电脑不支持录视频');
     busy = true;
+    activeRecord = new AbortController();
+    const { signal } = activeRecord;
     const wasPaused = typeof paused !== 'undefined' && paused;
-    if (wasPaused) paused = false;
     try {
-      const { finalizeVideo } = await import('./video-export.mjs?v=0.3.2');
+      const { encodeFrames, finalizeVideo } = await import('./video-export.mjs?v=0.3.10');
+      signal.throwIfAborted();
+      if ((WALL || PREVIEW) && window.VideoEncoder && window.VideoFrame && !window.__recDemoStyle) {
+        try {
+          return await renderClip(encodeFrames, onProgress, signal);
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!formats.length) throw error;
+          console.warn('Frame export failed, falling back to real-time capture:', error);
+        }
+      }
+      if (!formats.length) throw new Error('这台电脑不支持录视频');
+      if (wasPaused) paused = false;
       if (wasPaused || !settled()) await new Promise(ok => {
         const t0 = performance.now(), f0 = frameN;
         const tick = () => {
           const dt = performance.now() - t0, ran = frameN - f0;
-          if ((ran >= 10 && settled()) || dt > 6000 || (dt > 1000 && ran < 2)) ok(); else setTimeout(tick, 100);
+          if (signal.aborted || (ran >= 10 && settled()) || dt > 6000 || (dt > 1000 && ran < 2)) ok(); else setTimeout(tick, 100);
         };
         tick();
       });
       for (const mime of formats) {
         try {
-          const { raw, poster, limitedRange } = await recordNow(onProgress, mime);
+          signal.throwIfAborted();
+          const { raw, poster, limitedRange } = await recordNow(onProgress, mime, signal);
+          signal.throwIfAborted();
           const blob = await finalizeVideo(raw, limitedRange);
+          signal.throwIfAborted();
           return { blob, poster, mime: blob.type };
         } catch (error) {
+          signal.throwIfAborted();
           if (mime === formats[formats.length - 1] || error.name === 'AnimationTimeout') throw error;
           console.warn('H.264 export failed; retrying as WebM:', error);
         }
       }
     } finally {
       if (typeof paused !== 'undefined') paused = hostPause === null ? wasPaused : hostPause;
+      activeRecord = null;
       busy = false;
     }
   }
-  function recordNow(onProgress, mime) {
+  function recordNow(onProgress, mime, signal) {
     // 画面大小：按屏幕比例，大约 200 万像素（宽高取偶数，H.264 要求）；网页视频可以用 window.__recMaxPixels 放宽
     const rs = Math.min(window.devicePixelRatio || 1, Math.sqrt((window.__recMaxPixels || 2.0e6) / (W * H)));
     const outW = Math.round(W * rs / 2) * 2, outH = Math.round(H * rs / 2) * 2;
@@ -336,9 +430,11 @@
     return new Promise((resolve, reject) => {
       const origDraw = draw;
       let t0 = null, lastProg = -1, finished = false, poster = null, timeout;
+      const abort = () => finish(signal.reason);
       const finish = err => {
         if (finished) return;
         finished = true;
+        signal.removeEventListener('abort', abort);
         clearTimeout(timeout);
         draw = origDraw;
         for (const [ic, x, y] of saved) { ic.x = x; ic.y = y; }
@@ -360,6 +456,7 @@
         try { mr.stop(); }
         catch (error) { clearTimeout(waitStop); track.stop(); reject(error); }
       };
+      signal.addEventListener('abort', abort, { once: true });
       mr.onerror = event => finish(event.error || new Error('The video encoder failed.'));
       try {
         if (temp) { icons.push(temp); commit(); }
@@ -471,13 +568,14 @@
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
     if (!m) return;
     if (m.t === 'pause') { hostPause = !!m.v; return; }
+    if (m.t === 'cancelRecord') { window.desklandCancelRecord(); return; }
     if (m.t === 'record') {
       record(p => host.postMessage('recprogress|' + p.toFixed(2))).then(r => {
         const fr = new FileReader();
         fr.onload = () => host.postMessage('record|' + r.mime + '|' + r.poster + '|' + fr.result);
         fr.onerror = () => host.postMessage('record|error|读不出录好的视频');
         fr.readAsDataURL(r.blob);
-      }, e => host.postMessage('record|error|' + (e && e.message || e)));
+      }, e => host.postMessage(e?.name === 'AbortError' ? 'record|cancelled|' : 'record|error|' + (e && e.message || e)));
       return;
     }
     if (m.t !== 'snapshot') return;

@@ -16,12 +16,15 @@
             / updateState {version,status,progress,error}（商店版下载安装进度由宿主提供）
       autostartWarn：开机自启这次没跑起来（被安全软件拦了）时的提醒文字，空字符串 = 没问题；点"知道了"发 autostartWarnSeen
 -->
-<link rel="stylesheet" href="settings.css?v=maple-1">
+<link rel="stylesheet" href="settings.css?v=0.3.10">
 </head>
 <body>
 <header class="top">
   <div class="top-left">
-    <div class="brand">Deskland Preview</div>
+    <img class="mascot" src="assets/meadow-black-kitten.png" alt="" draggable="false">
+    <div class="brand">Deskland <span>Preview</span></div>
+    <button type="button" id="desktopStatus" class="desktop-status" aria-live="polite" disabled></button>
+    <span class="save-state"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="m4 9 3 3 7-7"/></svg><span id="saved" data-i18n="autosave" role="status"></span></span>
   </div>
   <div class="top-right">
     <label class="lang-row">
@@ -31,6 +34,9 @@
     <label class="switch-row" data-i18n-title="autostartTitle" title="开机后自动运行 Deskland">
       <span data-i18n="autostart">开机自动启动</span><input type="checkbox" id="autostart"><i class="switch"></i>
     </label>
+    <button class="icon-btn" id="helpOpen" data-i18n-title="helpButtonTitle" data-i18n-label="helpTitle">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.1"/><path d="M7.45 7.5c.1-3.2 5.15-3.18 5.15-.12 0 2.44-2.65 2.05-2.65 4.02M10 14.1v.1"/></svg>
+    </button>
   </div>
 </header>
 
@@ -43,12 +49,56 @@
     </div>
     <div class="warn" id="autostartWarn" hidden role="alert"><p><b data-i18n="autostartBlocked">开机自动启动可能被拦截了</b><br><span id="autostartWarnText"></span></p><button id="autostartWarnOk" data-i18n="gotIt">知道了</button></div>
     <section class="preview-card" aria-labelledby="themeName">
-      <div class="preview-head"><div class="preview-title"><h1 id="themeName">　</h1><p class="scene-description" id="themeDescription"></p></div><div class="preview-tools"><label class="switch-row adaptive-switch" id="adaptiveRow" hidden><span data-i18n="adaptive">自适应</span><input type="checkbox" id="adaptive" role="switch" checked><i class="switch" aria-hidden="true"></i></label>
+      <div class="preview-head">
+        <div class="preview-title"><h1 class="theme-title" id="themeName"></h1></div>
+        <div class="preview-tools">
+          <div class="lights sky-time" id="lights" role="group"></div>
+          <label class="switch-row adaptive-switch" id="adaptiveRow" hidden><span data-i18n="adaptive">自适应</span><input type="checkbox" id="adaptive" role="switch" checked><i class="switch" aria-hidden="true"></i></label>
+        <button class="icon-btn" id="iconVisibility" aria-pressed="true" aria-controls="iconTrial" data-i18n-title="toggleIcons" data-i18n-label="toggleIcons">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.7" y="2.7" width="5.4" height="5.4" rx="1.3"/><rect x="11.9" y="2.7" width="5.4" height="5.4" rx="1.3"/><rect x="2.7" y="11.9" width="5.4" height="5.4" rx="1.3"/><rect x="11.9" y="11.9" width="5.4" height="5.4" rx="1.3"/></svg>
+        </button>
+        <button class="icon-btn" id="followPreview" data-i18n-title="cameraHint" data-i18n-label="camera" aria-controls="previewBox" aria-pressed="false" disabled>
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="8.2" cy="8.2" r="5.7"/><path d="m12.5 12.5 5 5M5.9 8.2h4.6M8.2 5.9v4.6"/></svg>
+          <span data-i18n="camera">近景</span>
+        </button>
         <button class="icon-btn" id="expandPreview" data-i18n-title="expandPreview" aria-label="展开预览" aria-expanded="false"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/></svg></button></div></div>
-      <div class="stage" id="stage" aria-busy="true"><div class="preview" id="previewBox"><iframe id="preview" data-i18n-title="livePreview" title="实时预览" tabindex="-1"></iframe></div></div>
+      <div class="stage" id="stage" aria-busy="true">
+        <div class="preview" id="previewBox">
+          <iframe id="preview" data-i18n-title="livePreview" title="实时预览" tabindex="-1"></iframe>
+          <div id="iconTrial" class="icon-trial" role="group" data-i18n-label="trialLabel" aria-describedby="previewFoot" hidden>
+            <div id="trialIcons"></div><div id="selectionBox" hidden></div>
+          </div>
+        </div>
+      </div>
       <div class="preview-toolbar">
-      <p class="preview-foot"><span class="live-dot"></span><span id="previewFoot">实时预览</span></p>
-      <div class="preview-actions">
+      <p class="preview-foot"><span class="live-dot"></span><span id="previewFoot" role="status" aria-live="polite">实时预览</span></p>
+      <button class="ghost-btn" id="moment" data-i18n-title="momentTitle" data-i18n-label="moment" aria-controls="previewBox" disabled>
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8 3.8C7.5 8.5 6.5 9.5 2 10c4.5.5 5.5 1.6 6 6.3.6-4.7 1.5-5.8 6-6.3-4.5-.5-5.4-1.5-6-6.2Z"/><path d="M15.2 1.7v5m-2.5-2.5h5M16 13.3v3.8m-1.9-1.9h3.8"/></svg>
+        <span data-i18n="moment">看彩蛋</span>
+      </button>
+      <div class="preview-actions" id="exportActions" hidden>
+        <span id="exportStatus" role="status"></span>
+        <progress id="exportProgress" max="1" value="0" aria-labelledby="exportStatus"></progress>
+        <button class="ghost-btn" id="cancelExport" data-i18n="cancelExport"></button>
+      </div>
+      <div class="preview-actions" id="cameraActions" hidden>
+        <button class="ghost-btn share" id="nextSubject" disabled>
+          <span data-i18n="cameraNext">下一个</span>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg>
+        </button>
+        <button class="ghost-btn share share-motion" id="overview" data-i18n="cameraExit">返回全景</button>
+      </div>
+      <div class="preview-actions" id="trialActions" hidden>
+        <button class="ghost-btn share" id="undoTrial" data-i18n-title="undoTrialTitle">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3 2 7l4 4M2 7h8a4 4 0 0 1 4 4v2"/></svg>
+          <span data-i18n="undoTrial">撤销</span>
+        </button>
+        <button class="ghost-btn share share-motion" id="resetTrial" data-i18n-title="resetTrialTitle">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="9" rx="1.7"/><path d="M8 12v2m-3 0h6"/></svg>
+          <span data-i18n="resetTrial">还原图标</span>
+        </button>
+      </div>
+      <div class="preview-actions" id="previewActions">
         <button class="ghost-btn share" id="reseed" data-i18n-title="refreshTitle" title="重新生成这个主题的画面">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 8a5.2 5.2 0 1 1-1.6-3.75"/><path d="M13.4 2.6v3.2h-3.2"/></svg>
           <span data-i18n="refresh">刷新</span></button>
@@ -63,11 +113,21 @@
     </section>
     <section class="themes" aria-labelledby="collectionTitle">
       <h2 id="collectionTitle" data-i18n="chooseLandscape">切换主题</h2>
-      <div class="theme-list" id="themes"></div>
+      <div class="theme-list" id="themes" role="group" aria-labelledby="collectionTitle"></div>
     </section>
   </div>
   <aside class="inspector" aria-labelledby="inspectorTitle">
-    <div class="inspector-head"><h2 id="inspectorTitle" data-i18n="inspectorTitle">布置风景</h2></div>
+    <div class="inspector-head">
+      <h2 id="inspectorTitle" class="inspector-title" data-i18n="inspectorTitle">布置风景</h2>
+      <div class="change-history">
+        <button class="icon-btn" id="undoSetting" data-i18n-title="undoSetting" data-i18n-label="undoSetting" disabled>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.2 3 2.6 7.4l4.6 4.4M3 7.4h9c6.7 0 6.7 9.2 0 9.2H8.5"/></svg>
+        </button>
+        <button class="icon-btn" id="redoSetting" data-i18n-title="redoSetting" data-i18n-label="redoSetting" disabled>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.8 3 4.6 4.4-4.6 4.4M17 7.4H8c-6.7 0-6.7 9.2 0 9.2h3.5"/></svg>
+        </button>
+      </div>
+    </div>
     <div class="control-tabs" role="tablist" data-i18n-title="customize">
       <button id="tab-elements" type="button" role="tab" data-tab="elements" aria-controls="panel-elements" aria-selected="true" data-i18n="elementsTab">元素</button>
       <button id="tab-environment" type="button" role="tab" data-tab="environment" aria-controls="panel-environment" aria-selected="false" tabindex="-1" data-i18n="environmentTab">环境</button>
@@ -76,7 +136,7 @@
   </aside>
 </main>
 
-<div class="modal" id="shareModal" hidden role="dialog" aria-modal="true" aria-labelledby="shareTitle">
+<dialog class="modal" id="shareModal" aria-labelledby="shareTitle">
   <div class="box">
     <h3 id="shareTitle">桌面图已经准备好了</h3>
     <p class="sub" id="shareSub">图标换成了示例图标，文件名换成了色块，不会露出你的文件。图片已复制到剪贴板，可以直接粘贴到聊天、微博、小红书……</p>
@@ -90,13 +150,17 @@
       <button class="ghost-btn primary" id="shareClose" data-i18n="ok">好的</button>
     </div>
   </div>
-</div>
+</dialog>
 
-<div class="modal" id="helpModal" hidden role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+<dialog class="modal" id="helpModal" aria-labelledby="helpTitle">
   <div class="box help-box">
     <button class="auth-close" id="helpCloseX" data-i18n-title="close" title="关闭" aria-label="Close">×</button>
     <h3 id="helpTitle" data-i18n="helpTitle">使用帮助</h3>
     <p class="sub" data-i18n="helpSubtitle">常见使用问题和解决方法</p>
+    <section class="help-article">
+      <h4 data-i18n="helpTrialQ">怎么预览移动图标的效果？</h4>
+      <p data-i18n="helpTrialA">在预览里拖动一个图标，或从空白处框选多个图标一起拖。试摆只在预览中生效，按 Ctrl+Z 撤销一步，按 Esc 还原桌面布局。</p>
+    </section>
     <section class="help-article">
       <h4 data-i18n="helpWallpaperQ">Deskland 频繁闪烁或重启，怎么办？</h4>
       <p data-i18n="helpWallpaperA">如果系统壁纸会定时自动切换，切换时可能让 Deskland 闪烁或反复重启。请把常规壁纸改成不会自动切换的固定背景。</p>
@@ -108,20 +172,15 @@
     </section>
     <div class="actions"><button class="ghost-btn primary" id="helpDone" data-i18n="gotIt">知道了</button></div>
   </div>
-</div>
-
-<footer class="bottom">
-  <span class="saved" id="saved" data-i18n="autosave" role="status">改动会自动保存，并实时应用到桌面</span>
-  <div class="bottom-actions">
-    <button class="ghost-btn help-button" id="helpOpen" data-i18n-title="helpButtonTitle" title="常见问题" aria-label="Help">?</button>
-  </div>
-</footer>
+</dialog>
 
 <script src="thumbs-data.js?v=0.3.5"></script>
 <script src="theme-catalog.js?v=0.3.5"></script>
-<script src="elements/scene-art.js?v=0.3.7"></script>
-<script src="elements/scene-elements.js?v=0.3.7"></script>
-<script src="maple-art.js?v=0.3.8"></script>
-<script src="settings.js?v=maple-1"></script>
+<script src="elements/scene-cast.js?v=0.3.10"></script>
+<script src="elements/scene-art.js?v=0.3.10"></script>
+<script src="elements/scene-elements.js?v=0.3.10"></script>
+<script src="maple-art.js?v=0.3.10"></script>
+<script src="preview-icons.js?v=0.3.10"></script>
+<script src="settings.js?v=0.3.10"></script>
 </body>
 </html>

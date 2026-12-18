@@ -4,7 +4,8 @@ window.MapleArt=(()=>{
   const asset=(name)=>new URL("assets/"+name,document.currentScript.src).href;
   const paths={
     grove:asset("maple-grove.webp?v=gouache"),
-    fox:asset("maple-fox.webp?v=gouache"),
+    fox:asset("maple-kit-action.webp?v=0.3.10"),
+    details:asset("nature-details.webp?v=0.3.10"),
     undergrowth:asset("maple-understory.webp"),
   };
   const names=["red","gold","oak","fir","fern","mushroom"];
@@ -18,8 +19,8 @@ window.MapleArt=(()=>{
     c.imageSmoothingQuality="high";
     return [canvas,c];
   }
-  const filters=["saturate(.83)","sepia(.24) saturate(.81) brightness(.87)",
-    "grayscale(.47) sepia(.21) hue-rotate(146deg) saturate(.65) brightness(.62)"];
+  const filters=["saturate(1.04) contrast(1.04)","sepia(.15) saturate(1.10) brightness(.935)",
+    "grayscale(.17) sepia(.08) hue-rotate(-24deg) saturate(.71) brightness(.68)"];
   function versions(img,sx,sy,sw,sh,baseX,baseY,palette=filters){
     return palette.map(filter=>{
       const [canvas,c]=layer(sw,sh);c.filter=filter;
@@ -50,6 +51,24 @@ window.MapleArt=(()=>{
     c.beginPath();c.moveTo(16,27);c.lineTo(17,8);c.moveTo(17,19);c.lineTo(10,15);c.moveTo(17,19);c.lineTo(24,14);c.stroke();
     return canvas;
   }
+  function playLeaf(){
+    // Only one leaf can draw a fox's attention. Cache the curl of its edge
+    // and the fine, backlit veins just once for the whole animation.
+    const [canvas,c]=layer(80,80);
+    const outline=new Path2D("M38 58 Q28 55 16 60 L18 52 3 41 12 38 7 24 21 29 24 23 33 35 29 13 36 16 42 2 47 17 53 13 48 35 58 22 60 29 74 24 68 38 77 40 61 52 65 60 Q54 56 42 58 Q41 69 34 77 L31 75 Q38 66 38 58Z");
+    const wash=c.createLinearGradient(22,10,51,65);
+    wash.addColorStop(0,"#ffb649");wash.addColorStop(.47,"#ed6029");wash.addColorStop(1,"#ac331c");
+    c.fillStyle=wash;c.fill(outline);
+    c.strokeStyle="#9b3823";c.lineWidth=1.4;c.lineJoin="round";c.stroke(outline);
+    c.clip(outline);
+    c.fillStyle="#91262055";c.fill(new Path2D("M42 3L40 55 68 39 61 51 73 59 40 64 20 54 40 55Z"));
+    c.strokeStyle="#ffda84";c.lineCap="round";c.lineWidth=1.8;
+    c.stroke(new Path2D("M33 76 Q41 66 40 52 L42 11 M40 52 Q28 47 13 32 M40 52 Q54 47 68 32 M40 54L23 54 M41 54L57 54"));
+    c.lineWidth=1.1;
+    c.stroke(new Path2D("M40 42L34 24 M40 46L47 22 M30 46L25 33 M26 43L15 43 M51 46L57 34 M55 43L65 43"));
+    c.strokeStyle="#ffd568bc";c.lineWidth=3;c.stroke(outline);
+    return canvas;
+  }
   function leafBeds(leaves) {
     return Array.from({length:4},(_,variant)=>{
       const [canvas,c]=layer(132,62);
@@ -62,9 +81,9 @@ window.MapleArt=(()=>{
       for(let i=0;i<30;i++){
         const angle=i*2.399+variant*1.06;
         const radius=5+Math.sqrt((i+.3)/30)*43;
-        const size=2.8+((i*7+variant)%11)*.30;
+        const size=3.4+((i*7+variant)%11)*.37;
         c.save();c.translate(66+radius*Math.cos(angle),30+radius*.52*Math.sin(angle));
-        c.rotate(angle*.71+Math.sin(i+variant)*1.5);c.globalAlpha=.31+.10*(i%4);
+        c.rotate(angle*.71+Math.sin(i+variant)*1.5);c.globalAlpha=.41+.125*(i%4);
         c.drawImage(leaves[(i+variant)%leaves.length],-size*.5,-size*.4,size,size*.8);
         c.restore();
       }
@@ -120,7 +139,9 @@ window.MapleArt=(()=>{
     }));
   }
   async function load(){
-    const [grove,fox,understory]=await Promise.all([open(paths.grove),open(paths.fox),open(paths.undergrowth)]);
+    const [grove,fox,understory,details]=await Promise.all([
+      open(paths.grove),open(paths.fox),open(paths.undergrowth),open(paths.details),
+    ]);
     const sprites={}, cast={};
     // The packed artwork keeps a fixed baseline in every cell, so footfalls
     // and the trunks' contact shadows stay fixed as their pictures change.
@@ -129,9 +150,13 @@ window.MapleArt=(()=>{
       sprites[names[i]]=versions(grove,i%3*w,Math.floor(i/3)*h,w,h,.50,i<4?.946:.91);
       if(i<4)cast[names[i]]=castingShadow(sprites[names[i]][0].canvas,.50,.946);
     }
-    const fw=fox.width/4,fh=fox.height/2;
-    const foxLight=[filters[0],filters[1],"grayscale(.27) saturate(.66) brightness(.68)"];
-    for(let i=0;i<8;i++)sprites["fox"+i]=versions(fox,i%4*fw,Math.floor(i/4)*fh,fw,fh,.53,.87,foxLight);
+    const fw=fox.width/4,fh=fox.height/6;
+    const foxLight=["saturate(.93)",filters[1],"grayscale(.23) saturate(.85) brightness(.74)"];
+    for(let i=0;i<24;i++)sprites["fox"+i]=versions(fox,i%4*fw,Math.floor(i/4)*fh,fw,fh,.50,.91,foxLight);
+    const tile=details.width/3;
+    for(const [i,name] of ["bolete","chanterelle","berryFern"].entries()){
+      sprites[name]=versions(details,i*tile,tile,tile,tile,.50,.91);
+    }
     const detailNames=["signpost","pinecone","mushroomOchre","fernStone"];
     const cell=understory.width/2;
     for(const [i,name] of detailNames.entries()){
@@ -144,10 +169,10 @@ window.MapleArt=(()=>{
       [.29,"#ffdc6c70"],[.65,"#ffcd5626"],[1,"#ffc04f00"]]);
     const leaves=["#b67554","#cfaa6e","#aa634a"].map(leaf);
     return {sprites,shadow,canopyShade,cast,glow:lantern,tufts:grassTufts(),grit:gritStamps(),
-      leaves,leafBeds:leafBeds(leaves)};
+      leaves,playLeaf:playLeaf(),leafBeds:leafBeds(leaves)};
   }
   function thumbnail(key){
-    const n={mapleTrees:"red",ferns:"fern",mushrooms:"mushroom",foxes:"fox",fallingLeaves:"leaf",
+    const n={mapleTrees:"red",ferns:"fern",mushrooms:"mushroom",foxes:"kit",fallingLeaves:"leaf",
       fireflies:"firefly",pinecones:"pinecone",signposts:"signpost"}[key];
     return n ? new URL("maple-icons/"+n+".webp?v=gouache",paths.grove).href : "";
   }

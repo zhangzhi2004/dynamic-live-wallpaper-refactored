@@ -143,9 +143,13 @@
 </aside>
 <div id="nogl">当前浏览器不支持 WebGL2，无法运行原型。</div>
 
-<script src="elements/scene-art.js?v=0.3.7"></script>
-<script src="elements/scene-elements.js?v=0.3.7"></script>
-<script src="terrain-field.js?v=0.3.7"></script>
+<script src="scene-pace.js?v=0.3.10"></script>
+<script src="scene-camera.js?v=0.3.10"></script>
+<script src="ground-brush.js?v=0.3.10"></script>
+<script src="elements/scene-cast.js?v=0.3.10"></script>
+<script src="elements/scene-art.js?v=0.3.10"></script>
+<script src="elements/scene-elements.js?v=0.3.10"></script>
+<script src="terrain-field.js?v=0.3.10"></script>
 <script>
 'use strict';
 
@@ -154,21 +158,23 @@
    ====================================================================== */
 const CELL_W = 76, CELL_H = 100, GRID_X0 = 4, GRID_Y0 = 6, TASKBAR = 48;
 const STEP = 5;
-const MORPH_MS = 620, INTRO_MS = 900;
+const MORPH_MS = 440, DRAG_MS = 185, INTRO_MS = 900;
 
 const QS = new URLSearchParams(location.search);
 const WALL = QS.has('wallpaper');      // 壁纸模式：桌面宿主加载，消息来自宿主
 const PREVIEW = QS.has('preview');     // 预览模式：设置窗口里的缩略预览（iframe），消息来自父页面
 // 默认值要和 themes.json 里草地主题的 default 保持一致；grain、quality 不开放调节
 const P = {
+  detailScale: 100,
   sigma: 72, warp: 40, edge: 10, cover: 0.3, flow: 1, grain: 1, quality: 2,   // quality 2：按屏幕的实际像素画（150% 缩放时不再放大发糊）
-  debug: false, snap: true, cap30: true,
+  debug: false, snap: true, cap30: true, frameRate: 1,
   showBoy: 1, showCat: 1, adaptive: 1, lighting: 0,
 };
 Object.assign(P, SceneElements.defaults('meadow'));
 const DEFAULTS = Object.assign({}, P);
 const DISPLAY_KEYS = ['showBoy', 'showCat', 'adaptive', 'lighting'];
 const SLIDERS = [
+  { key: 'detailScale', label: '景物大小', min: 80, max: 120, step: 1, fmt: v => v + '%' },
   { key: 'sigma',  label: '云团大小', min: 40,  max: 200, step: 1,    fmt: v => v + ' px', act: 'field' },
   { key: 'cover',  label: '草地上的云', min: 0,   max: 1,   step: 0.01, fmt: v => Math.round(v * 100) + '%' },
   { key: 'flow',   label: '流动速度', min: 0,   max: 3,   step: 0.05, fmt: v => '×' + v.toFixed(2) },
@@ -323,32 +329,32 @@ void main() {
 
 const FS = `#version 300 es
 precision highp float;
-uniform sampler2D uNoise, uFA, uFB, uExtras;
+uniform sampler2D uNoise, uFA, uFB, uExtras, uGrass;
 uniform vec2 uRes, uGrid;
+uniform vec3 uCamera;
 uniform float uScale, uSeed, uStep, uMix, uTime, uDebug, uEdge;
 uniform vec2 uLighting; // dusk, night
-#ifdef MEADOW_ACTOR
+uniform bool uShowActor, uShowCat;
+uniform vec4 uCatBounds;
 uniform sampler2D uActor, uActorShadow;
 uniform vec4 uActorRect;
-#endif
-#ifdef MEADOW_CAT
 uniform sampler2D uCat;
 uniform vec4 uCatRect;
 uniform vec2 uCatShadow;
 uniform float uCatTail;
-#endif
+uniform vec2 uCatGaze;
 uniform highp sampler2D uCirc;   // 云的圆（CPU 算好、按格子分好）：每格最多 CIRC_K 个，(x, y, 半径, 色调)，半径 0 = 没有了
 uniform vec2 uCGrid;             // 格子数
 uniform float uCellG;            // 格子大小（px）
 out vec4 o;
 
 // ---- Sunlit sage, warm paper and cool cloud shade ----
-const vec3 G_LIGHT = vec3(0.75, 0.81, 0.56), G_MID = vec3(0.55, 0.69, 0.43);
-const vec3 G_DEEP = vec3(0.39, 0.58, 0.39);
-const vec3 INK = vec3(0.29, 0.45, 0.26);
+const vec3 G_LIGHT = vec3(.791, .849, .493), G_MID = vec3(.470, .673, .394);
+const vec3 G_DEEP = vec3(.255, .521, .386);
+const vec3 INK = vec3(.148, .379, .262);
 const vec3 SHADOW = vec3(0.63, 0.73, 0.66);
 const vec3 CLOUD_HI = vec3(1.0, 0.995, 0.96);
-const vec3 CLOUD_BODY = vec3(0.92, 0.95, 0.94), CLOUD_SH = vec3(0.76, 0.83, 0.84);
+const vec3 CLOUD_BODY = vec3(.957,.971,.960), CLOUD_SH=vec3(.653,.764,.846);
 const vec2 LIGHT = vec2(-0.6, -0.8);                                          // 太阳在左上方
 const vec2 SHADOW_OFF = vec2(115.0, 156.0);                                    // 云影落在右下方，离云远 → 云飘得高
 const int CIRC_K = 48;
@@ -393,12 +399,11 @@ vec3 cloudPaint(vec4 puff, vec2 p, vec2 edgeLight) {
   float z = sqrt(max(0.0, 1.0 - dot(q, q)));
   float illumination = clamp(dot(vec3(q, z), vec3(edgeLight * 0.54, 0.84)), 0.0, 1.0);
   vec3 wash = mix(CLOUD_SH, CLOUD_BODY, ss(0.01, 0.93, illumination) * 0.63 + 0.25);
-  wash *= 1.0 - 0.041 * puff.w;
+  wash *= 1.0 - .035*puff.w;
+  wash+=vec3(.052,.036,.018)*(illumination-.54);
   return mix(wash, CLOUD_HI, illumination * 0.17);
 }
 
-// 到一段线的距离
-float segD(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
 
 vec3 meadowNight(vec3 rgb) {
   float luma = dot(rgb, vec3(0.26, 0.63, 0.11));
@@ -417,38 +422,54 @@ float grassWind(vec2 p) {
   return ss(0.31, 0.76, broad * 0.58 + streak * 0.24 + wave * 0.18);
 }
 
-// Short, tapered blades. Cluster density is sampled from the cached noise map;
-// a spatially coherent breeze bends their tips without moving their roots.
-vec2 grassInk(vec2 p) {
-  const vec2 G = vec2(10.0, 9.0);
-  vec2 c0 = floor(p / G);
-  vec2 ink = vec2(0.0);
-  for (int j = -1; j <= 1; j++) {
-    vec2 c = c0 + vec2(0.0, float(j));
-    vec2 cp = (c + 0.5) * G;
-    float h = hash2(c + 3.1);
-    float clustered = N(cp + 97.0, 560.0).g;
-    float dens = 0.58 * ss(0.34, 0.71, clustered) + 0.055;
-    if (h > dens) continue;
-    vec2 root = cp + (vec2(hash2(c + 4.3), hash2(c + 5.9)) - 0.5) * vec2(5.0, 5.0);
-    float len = 2.6 + 4.2 * hash2(c + 1.9);
-    float breeze = sin(uTime * 0.72 - dot(cp, vec2(0.009, 0.005)));
-    float gust = grassWind(cp);
-    float bend = (hash2(c + 7.7) - 0.3) * 2.0 + breeze * 0.65 + gust * 2.05;
-    vec2 mid = root + vec2(bend * 0.3, -len * 0.48);
-    vec2 tip = root + vec2(bend, -len);
-    float stem = 1.0 - ss(0.12, 0.8, segD(p, root, mid));
-    float end = 1.0 - ss(0.03, 0.6, segD(p, mid, tip));
-    float inkWeight = max(stem, end * 0.68);
-    ink.x = max(ink.x, inkWeight * (0.19 + 0.24 * hash2(c + 9.1)));
-    ink.y = max(ink.y, end * gust * ss(0.15, 0.53, hash2(c + 4.1)));
+// A few taller blades rise out of the cached undergrowth. The tips lean
+// at different rates in the same wind. Keep the roots fixed on the ground.
+vec2 grassInk(vec2 p,float gust,float stand) {
+  vec2 scale=vec2(18.,16.);
+  vec2 id=floor(p/scale);
+  float seed=hash2(id+uSeed);
+  vec2 ink=vec2(0.);
+  if(seed>stand*.72+.06)return ink;
+  vec2 q=fract(p/scale)*scale;
+  vec2 foot=vec2(9.,11.5)+(vec2(hash2(id+5.3),hash2(id+8.71))-.5)*vec2(4.,4.5);
+  vec2 xy=foot-q;
+  float h=4.8+4.2*hash2(id+1.4);
+  float wind=sin(uTime*1.45-dot(p,vec2(.02,.013)))+2.6*gust;
+  float aa=clamp(.72/(uScale*uCamera.z),.13,.88);
+  for(int i=-1;i<=1;i++){
+    float n=float(i);
+    float z=(xy.y+.55*n*seed)/(h*(1.-.27*abs(n)+.12*seed*n));
+    if(z<0. || z>1.)continue;
+    float bend=n*(2.51+seed*.81)+wind*(.69-.16*n);
+    float x=xy.x+n*(.74+.33*seed)+z*(.29+.71*z)*bend;
+    float width=(.64-.47*z+.18*sin(3.14*z))*(.89+seed*.59);
+    float coverage=(1.-ss(width-aa*.62,width+aa,abs(x)))*ss(0.,.12,z)*ss(1.,.77,z);
+    ink.x=max(ink.x,coverage*(1.-.64*z));
+    ink.y=max(ink.y,coverage*ss(.22,.93,z)*(.57+.41*gust));
   }
   return ink;
 }
 
-#ifdef MEADOW_CAT
 float catTailMask(vec2 uv) {
   return smoothstep(.635,.665,uv.x)*smoothstep(.715,.75,uv.y);
+}
+// The cat keeps its painted smile. A visitor draws its eyes open for
+// a moment, in the local tilted coordinate system of the face.
+vec3 curiousEye(vec3 fur,vec2 q) {
+  float open=uCatGaze.x;
+  float side=q.x<0.?-1.:1.;
+  q.x-=side*.0808;
+  if(abs(q.x)>.033 || abs(q.y)>.035 || open<.005) return fur;
+  float lid=1.-smoothstep(.023,.032,length(q*vec2(.88,1.1)));
+  vec3 face=mix(fur,vec3(.18,.16,.18),lid*smoothstep(.0,.45,open)*smoothstep(.29,.70,fur.r));
+  q.y-=.003*(open-.5);
+  vec2 radii=vec2(.019,.005+.020*open);
+  float eye=1.-smoothstep(.88,1.08,length(q/radii));
+  vec2 gaze=vec2(.0036*uCatGaze.y,-.0022);
+  float pupil=1.-smoothstep(.87,1.12,length((q-gaze)/(radii*vec2(.67,.73))));
+  vec3 color=mix(vec3(1.,.955,.88),vec3(.135,.119,.152),pupil);
+  color+=vec3(.92,.90,.84)*(1.-smoothstep(.0032,.0057,length(q-gaze-vec2(.003,-.006))));
+  return mix(face,color,eye*smoothstep(.05,.58,open));
 }
 vec4 catColor(vec2 uv) {
   vec2 pivot=vec2(.68,.73),delta=uv-pivot;
@@ -461,62 +482,85 @@ vec4 catColor(vec2 uv) {
   float alpha=body.a+tail.a;
   return vec4((body.rgb*body.a+tail.rgb*tail.a)/max(alpha,.001),min(alpha,1.));
 }
-#endif
 
 void main() {
-  vec2 p = vec2(gl_FragCoord.x, uRes.y * uScale - gl_FragCoord.y) / uScale;
+  vec2 screen = vec2(gl_FragCoord.x, uRes.y * uScale - gl_FragCoord.y) / uScale;
+  vec2 p = uCamera.xy + screen / uCamera.z;
 
-  // Broad watercolor washes and a restrained paper tooth; no visible grid.
-  float w1 = N(p, 2300.0).b, w2 = N(p + 311.0, 880.0).g;
-  vec3 col = mix(G_MID, G_LIGHT, ss(0.23, 0.78, w1 * 0.72 + w2 * 0.28));
-  col = mix(col, G_DEEP, ss(0.42, 0.86, N(p + 977.0, 1700.0).r) * 0.32);
-  float light = 0.5 - dot(p / uRes, vec2(0.43, 0.57));
-  col *= 1.0 + light * 0.055;
-  col += (N(p, 145.0).b - 0.5) * vec3(0.018, 0.017, 0.011);
-  col *= 1.0 + (hash2(floor(p * max(uScale, 1.0))) - 0.5) * 0.018;
-  // Smaller mossy washes lend depth without changing the icon field.
-  float clover = ss(0.46, 0.77, N(p + 581.0, 410.0).g) * ss(0.29, 0.68, N(p, 1860.0).r);
-  col = mix(col, vec3(0.38, 0.57, 0.37), clover * 0.26);
-  float windLight = grassWind(p);
-  col += windLight * vec3(0.054, 0.042, 0.016);
-  vec2 blades = grassInk(p);
-  col = mix(col, INK, blades.x * 0.72);
-  col = mix(col, vec3(0.84, 0.86, 0.60), blades.y * 0.37);
+  // A cool, shaded underlayer below warmer sunlit grass. Large changes
+  // of colour and the three scales of dry brush share world coordinates.
+  vec4 hill=N(p,2380.),fold=N(p+311.,878.),nap=N(p+167.,287.);
+  float w1=hill.b,w2=fold.g;
+  float light=.5-dot(p/uRes,vec2(.43,.57));
+  float windLight=grassWind(p);
+  float ripple=dot(p,vec2(.018,.007))-.93*uTime+fold.r*2.3;
+  float wave=ss(.06,.97,sin(ripple))*ss(.28,.84,windLight);
+  float sun=ss(.21,.79,w1*.51+w2*.31+hill.r*.18);
+  float low=ss(.39,.83,hill.g*.57+fold.r*.28+nap.b*.15);
+  float clump=ss(.19,.83,fold.b*.39+nap.g*.41+hill.g*.20);
+  float thick=ss(.30,.73,.58*clump+.29*low+.13*nap.r);
+  float stand=.08+.87*thick;
+  vec3 col=mix(G_MID,G_LIGHT,sun);
+  col=mix(col,G_DEEP,low*.72);
+  float stalk=ss(.55,.82,.41*hill.r+.34*fold.b+.25*nap.g);
+  col=mix(col,vec3(.832,.812,.407),stalk*.41);
+  vec2 uv=p/384.+vec2(uSeed*.073,uSeed*.021);
+  vec2 offset=.026*(fold.rg-.5)+.006*(nap.gb-.5);
+  vec4 grass=texture(uGrass,uv+offset);
+  vec4 under=texture(uGrass,mat2(-1.43,-.57,-.57,1.43)*uv-offset+vec2(.4,.6));
+  float dark=.83+.28*sun-.11*low;
+  col+=(under.rgb*dark-col*under.a)*(.12+.19*ss(.43,.71,nap.g));
+  col+=(grass.rgb*dark-col*grass.a)*(.13+.54*stand);
+  col*=1.+light*.072;
+  col+=(nap.r-.5)*vec3(.074,.077,.046)+(N(p,93.).b-.5)*vec3(.045,.042,.024);
+  col+=windLight*vec3(.074,.058,.019)*(.7+.5*sun);
+  col+=vec3(.062,.054,.027)*wave*(.64+.41*stand+grass.g);
+  col-=vec3(.019,.016,.003)*ss(.45,.95,-sin(ripple))*stand;
+  vec2 blades=grassInk(p,windLight,stand);
+  col=mix(col,INK,blades.x*.42);
+  col=mix(col,vec3(.959,.939,.569),blades.y*.56);
+  // A warm rim on a few dew-covered blades as the breeze rolls by.
+  float dew=ss(.64,.91,nap.r)*ss(.56,.79,windLight)*ss(.52,.74,grass.g);
+  col+=vec3(.17,.20,.18)*dew;
+  col*=1.+(hash2(floor(p*max(1.,uScale)))-.5)*.029;
   // Dew and long, low washes of moonlight over grass. The existing cloud
   // silhouettes still catch and block this light as they drift.
   if (uLighting.y > 0.001) {
     float moonlit = ss(0.28, 0.76, 0.51 * w1 + 0.36 * w2 + 0.13 * windLight);
     float groundFalloff = 0.85 + 0.23 * ss(0.05, 0.90, (p.x - p.y * 0.38) / uRes.x);
     vec3 litGrass = meadowNight(col) * groundFalloff;
-    litGrass += (moonlit * 0.075 + blades.y * 0.075 * windLight) * vec3(0.57, 0.93, 1.0);
+    litGrass*=vec3(.76,.91,1.);
+    litGrass+=(moonlit*.083+blades.y*.14*windLight+wave*.034)*vec3(.62,.86,1.15);
+    litGrass+=vec3(.07,.13,.12)*dew;
     col = mix(col, litGrass, uLighting.y);
   }
   // Cached local sprite instances are composited before actors, cloud shadows and clouds.
-  vec4 extra = texture(uExtras, vec2(p.x / uRes.x, 1.0 - p.y / uRes.y));
+  vec4 extra = texture(uExtras, vec2(screen.x / uRes.x, 1.0 - screen.y / uRes.y));
   col = col * (1.0 - extra.a) + extra.rgb;
 
-#ifdef MEADOW_ACTOR
-  // 人物、风筝和完整投影都先落在草地上，随后由同一层云影和白云覆盖。
-  vec2 actorUV=(p-uActorRect.xy)/uActorRect.zw;
-  actorUV.y=1.0-actorUV.y;
-  float inActor=step(0.0,actorUV.x)*step(0.0,actorUV.y)*step(actorUV.x,1.0)*step(actorUV.y,1.0);
-  vec4 actor=texture(uActor,actorUV);
-  float actorShadow=texture(uActorShadow,actorUV).r*inActor;
-  col=mix(col,col*SHADOW,actorShadow*0.85);
-  col=mix(col,actorLight(actor.rgb),actor.a*inActor);
-#endif
-
-#ifdef MEADOW_CAT
-  // 只在猫所在的小矩形内启用这份着色器，猫与贴地阴影同样位于云层之下。
-  vec2 catUV=(p-uCatRect.xy)/uCatRect.zw;
-  vec2 catShadowUV=(p-uCatShadow-uCatRect.xy)/uCatRect.zw;
-  vec4 cat=catColor(catUV);
-  float catShadow=catColor(catShadowUV).a;
-  float inCat=step(0.,catUV.x)*step(0.,catUV.y)*step(catUV.x,1.)*step(catUV.y,1.);
-  float inShadow=step(0.,catShadowUV.x)*step(0.,catShadowUV.y)*step(catShadowUV.x,1.)*step(catShadowUV.y,1.);
-  col=mix(col,col*SHADOW,catShadow*inShadow*.78);
-  col=mix(col,actorLight(cat.rgb),cat.a*inCat);
-#endif
+  // Actors share one program. Only their local rectangles sample the textures.
+  if (uShowActor && all(greaterThanEqual(p,uActorRect.xy)) && all(lessThanEqual(p,uActorRect.xy+uActorRect.zw))) {
+    // 人物、风筝和完整投影都先落在草地上，随后由同一层云影和白云覆盖。
+    vec2 actorUV=(p-uActorRect.xy)/uActorRect.zw;
+    actorUV.y=1.0-actorUV.y;
+    float inActor=step(0.0,actorUV.x)*step(0.0,actorUV.y)*step(actorUV.x,1.0)*step(actorUV.y,1.0);
+    vec4 actor=texture(uActor,actorUV);
+    float actorShadow=texture(uActorShadow,actorUV).r*inActor;
+    col=mix(col,col*SHADOW,actorShadow*0.85);
+    col=mix(col,actorLight(actor.rgb),actor.a*inActor);
+  }
+  if (uShowCat && all(greaterThanEqual(p,uCatBounds.xy)) && all(lessThanEqual(p,uCatBounds.xy+uCatBounds.zw))) {
+    vec2 catUV=(p-uCatRect.xy)/uCatRect.zw;
+    vec2 catShadowUV=(p-uCatShadow-uCatRect.xy)/uCatRect.zw;
+    vec4 cat=catColor(catUV);
+    float catShadow=catColor(catShadowUV).a;
+    float inCat=step(0.,catUV.x)*step(0.,catUV.y)*step(catUV.x,1.)*step(catUV.y,1.);
+    float inShadow=step(0.,catShadowUV.x)*step(0.,catShadowUV.y)*step(catShadowUV.x,1.)*step(catShadowUV.y,1.);
+    col=mix(col,col*SHADOW,catShadow*inShadow*.78);
+    vec2 face=mat2(.89,.456,-.456,.89)*(catUV-vec2(.400,.325));
+    cat.rgb=curiousEye(cat.rgb,face);
+    col=mix(col,actorLight(cat.rgb),cat.a*inCat);
+  }
 
   // ---------- 高处云层的柔和半影 ----------
   vec2 shadowOffset = mix(SHADOW_OFF * (1.0 + uLighting.x * 0.19), vec2(-89.0, 128.0), uLighting.y);
@@ -529,7 +573,8 @@ void main() {
   // ---------- 云：卡通画法（和大海主题一样）——一个个圆合起来，每个圆色调略有不同，
   //            只有朝光（左上）的外轮廓一道亮白，里面没有亮面；边缘干净 ----------
   vec4 front, back;
-  float d = cloudDist(p, true, front, back);
+  float d = 1000.;
+  if (uCamera.z < 1.92 || uDebug > .5) d = cloudDist(p, true, front, back);
   if (d < 1.5) {
     // 往光那边走一小段就出云了 → 这里是朝光的外沿（离外轮廓超过 21px 的地方不用算）
     vec2 edgeLight = mix(LIGHT, vec2(0.67, -0.74), uLighting.y);
@@ -546,14 +591,27 @@ void main() {
     }
     cc = mix(cc, CLOUD_HI, hi * 0.42);
     // Broad washes sit above a much finer, matte paper tooth.
-    float pigment = (N(p + vec2(61.0, 117.0), 370.0).r - 0.5) * 0.025;
+    float floorShade=ss(.18,.93,N(p+181.,1373.).r);
+    cc=mix(cc,CLOUD_SH,.18*floorShade);
+    float pigment = (N(p + vec2(61.,117.),370.).r-.5)*.038;
     float tooth = (N(p * vec2(1.2, 0.68), 100.0).b - 0.5) * 0.017;
     cc += vec3(0.82, 0.93, 1.0) * (pigment + tooth);
     cc *= mix(vec3(1.0), mix(vec3(0.87, 0.82, 0.92), vec3(1.04, 0.95, 0.83), 0.58 + hi * 0.35), uLighting.x);
-    vec3 moonCloud = vec3(0.18, 0.251, 0.367) + (cc - 0.79) * vec3(0.69, 0.73, 0.77);
+    vec3 moonCloud=vec3(.157,.232,.365)+(cc-.77)*vec3(.74,.78,.86);
     moonCloud += vec3(0.15, 0.20, 0.21) * hi;
     cc = mix(cc, moonCloud, uLighting.y);
-    col = mix(col, cc, ss(1.0, -1.0, d));
+    // Backlight newly forming lobes, with a thinner, cooler wash where
+    // a puff dissolves. Only the moving edge needs the extra samples.
+    if (uMix < 1.0 && d > -24.0) {
+      float change = fieldS(uFA,p) - fieldS(uFB,p);
+      float motion = ss(5.0, 66.0, abs(change)) * 4.0 * uMix * (1.0 - uMix);
+      float rim = ss(-24.0, -2.0, d) * (0.63 + 0.37 * hi);
+      vec3 litCloud = mix(vec3(1.0,0.975,0.891),vec3(0.59,0.78,0.86),uLighting.y);
+      cc = mix(cc, litCloud, motion * rim * (change > 0.0 ? 0.42 : 0.16));
+      if (change < 0.0) cc = mix(cc,col,motion * rim * 0.26);
+    }
+    // The close-up camera descends below the passing clouds.
+    col = mix(col, cc, ss(1.0,-1.0,d)*(1.0-smoothstep(1.02,1.92,uCamera.z)));
   }
   if (uDebug > 0.5) col = mix(col, vec3(0.9, 0.15, 0.15), 1.0 - ss(0.0, 1.5, abs(d)));
   o = vec4(col, 1.0);
@@ -576,17 +634,17 @@ function program(fs) {
   gl.attachShader(p, mk(gl.VERTEX_SHADER, VS));
   gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs));
   gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(p));
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'shader link');
   const U = {};
   const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
   for (let i = 0; i < n; i++) { const nm = gl.getActiveUniform(p, i).name.replace(/\[0\]$/, ''); U[nm] = gl.getUniformLocation(p, nm); }
   return { p, U };
 }
 const PR = program(FS);
-let actorPR = null,catPR = null,catActorPR = null;
 gl.bindVertexArray(gl.createVertexArray());
 
 let noiseTex = null;
+const meadowGrass=GroundBrush.create(gl,"grass");
 function buildNoiseTex() {
   const { S, d } = makeNoiseImage();
   noiseTex = gl.createTexture();
@@ -621,8 +679,10 @@ function allocField() {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
 }
+let fieldUpload;
 function uploadField(i, Fd) {
-  const d = new Uint16Array(Gw * Gh);
+  if (fieldUpload?.length !== Gw * Gh) fieldUpload = new Uint16Array(Gw * Gh);
+  const d = fieldUpload;
   for (let k = 0; k < d.length; k++) d[k] = toHalf(Fd.s[k]);
   gl.bindTexture(gl.TEXTURE_2D, ftex[i]);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); // R16F 奇数宽度行也按紧凑数据上传
@@ -630,11 +690,13 @@ function uploadField(i, Fd) {
 }
 
 const iconRects = () => icons.map(ic => ({ cx: ic.x + ic.w / 2, cy: ic.y + ic.h / 2, hw: ic.w / 2 - 4, hh: ic.h / 2 - 2 }));
-function commit(fromEmpty = false) {
+function commit(fromEmpty = false, dragging = false) {
   const nf = computeField(P.adaptive ? iconRects() : []);
   if (!fromEmpty && nf === FB) return;
   const target = 1 - toI;
   const growing = fromEmpty || !FB;
+  const now = performance.now();
+  if (!growing && !paused) curMix = terrainBlend(now, morphT0, morphDur);
   if (growing) {
     FA = terrain.empty(P.sigma);
     uploadField(toI, FA);
@@ -648,8 +710,8 @@ function commit(fromEmpty = false) {
   FB = nf;
   uploadField(target, FB);
   fromI = toI; toI = target;
-  morphT0 = performance.now();
-  morphDur = growing ? INTRO_MS : MORPH_MS;
+  morphT0 = now;
+  morphDur = growing ? INTRO_MS : dragging ? DRAG_MS : MORPH_MS;
   curMix = 0;
 }
 function refresh() {
@@ -677,7 +739,8 @@ function curS(x, y) {
    - 天上的小云：一朵朵完整的云，由大小不一的圆组成（底下一排、上面堆几个，底部较平），整朵随风飘
    ====================================================================== */
 const CELL_G = 48, CIRC_K = 48, CLOUD_MARGIN = 38;
-let circStats = null, circTex = null, circBuf = null, cgW = 0, cgH = 0;
+let circStats = null, circTex = null, circBuf = null, cellCounts, cgW = 0, cgH = 0;
+const animatedCircles = [], circleOrder = [];
 const rnd1 = (x, y, k) => hash2(x, y, k);                  // 固定的随机数（和换种子一起变）
 const skyClouds = [];
 let flowT = 0;
@@ -816,6 +879,7 @@ function uploadCircles() {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     circBuf = new Float32Array(gw * CIRC_K * gh * 4);
+    cellCounts = new Uint8Array(gw * gh);
   }
   // Rebuild the base contours only when terrain changes, then animate the lobes continuously.
   if (curMix < 1 || FB !== massField || P.edge !== massEdge || seed !== massSeed) {
@@ -825,11 +889,13 @@ function uploadCircles() {
     massEdge = P.edge;
     massSeed = seed;
   }
-  const list = massList.slice();
+  const list = animatedCircles;
+  list.length = massList.length;
   for (let i = 0; i < list.length; i += 4) {
-    const x = list[i], y = list[i + 1], r = list[i + 2], ph = list[i + 3];
+    const x = massList[i], y = massList[i + 1], r = massList[i + 2], ph = massList[i + 3];
     list[i] = x + wobX(x, y, r, ph); list[i + 1] = y + wobY(x, y, r, ph);
     list[i + 2] = r * (1 + 0.04 * Math.sin(flowT * (0.09 + 0.035 * ph) + ph * 6.283));
+    list[i + 3] = ph;
   }
   // 天上的小云
   for (const c of skyClouds) {
@@ -840,9 +906,9 @@ function uploadCircles() {
     });
   }
   // 分到格子里（圆盖到的每个格子都放一份；一个格子放不下就留大的）
-  circBuf.fill(0);
-  const cnt = new Uint8Array(gw * gh);
-  const order = [];
+  const cnt = cellCounts, order = circleOrder;
+  cnt.fill(0);
+  order.length = 0;
   for (let i = 0; i < list.length; i += 4) order.push(i);
   order.sort((a, b) => list[b + 2] - list[a + 2]);
   for (const i of order) {
@@ -859,7 +925,14 @@ function uploadCircles() {
       circBuf[o] = x; circBuf[o + 1] = y; circBuf[o + 2] = list[i + 2]; circBuf[o + 3] = list[i + 3];
     }
   }
-  circStats = { circles: list.length / 4, maxPerCell: Math.max(...cnt) };
+  // cloudDist stops at the first zero radius per cell. Leave later slots
+  // untouched instead of clearing the entire RGBA32F grid every frame.
+  let maxPerCell = 0;
+  for (let i = 0; i < cnt.length; i++) {
+    if (cnt[i] < CIRC_K) circBuf[(i * CIRC_K + cnt[i]) * 4 + 2] = 0;
+    maxPerCell = Math.max(maxPerCell, cnt[i]);
+  }
+  circStats = { circles: list.length / 4, maxPerCell };
   gl.bindTexture(gl.TEXTURE_2D, circTex);
   gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gw * CIRC_K, gh, gl.RGBA, gl.FLOAT, circBuf);
 }
@@ -996,29 +1069,25 @@ function resize() {
 }
 
 const T0 = performance.now();
-const FRAME_INTERVAL = 1000 / 30;
-let lastT = 0, nextFrameAt = 0, lastDrawAt = 0, fpsEMA = 0, frameN = 0, frameMs = 0;
+let lastDrawAt = 0, fpsEMA = 0, frameN = 0, frameMs = 0;
 const px = new Uint8Array(4);
 let paused = false;                              // 宿主通知：前台窗口最大化 / 全屏 → 暂停
 function frame(now) {
-  requestAnimationFrame(frame);
-  if (paused) { lastT = nextFrameAt = 0; return; }
-  const late = now - nextFrameAt;
-  if (P.cap30 && nextFrameAt && late < -0.8) return;
-  // Carry the fractional cadence across display refreshes without replaying missed frames.
-  nextFrameAt = P.cap30 ? (nextFrameAt && late < FRAME_INTERVAL ? nextFrameAt : now) + FRAME_INTERVAL : 0;
-  const elapsed = lastT ? Math.max(1, now - lastT) : FRAME_INTERVAL;
+  if (!SceneCamera.exporting) requestAnimationFrame(frame);
+  if (paused) { ScenePace.reset(); return; }
+  const elapsed = ScenePace.tick(now,!P.cap30);
+  if (!elapsed) return;
   const dt = Math.min(elapsed / 1000, 0.1);
-  if (lastT) fpsEMA = fpsEMA ? fpsEMA * 0.9 + (1000 / elapsed) * 0.1 : 1000 / elapsed;
-  lastT = lastDrawAt = now;
-  const e = Math.max(0, Math.min((now - morphT0) / morphDur, 1));
-  curMix = 1 - (1 - e) * (1 - e);
+  if (lastDrawAt) fpsEMA = fpsEMA ? fpsEMA * 0.9 + (1000 / elapsed) * 0.1 : 1000 / elapsed;
+  lastDrawAt = now;
+  curMix = terrainBlend(now, morphT0, morphDur);
   stepSkyClouds(dt);
   draw(now);
+  if (WALL && iconsSeen) ScenePace.confirm(cv);
   if (++frameN % 10 === 0 && !WALL && !PREVIEW) updateStats();
 }
 function draw(now) {
-  const lighting = SceneElements.lighting(now, P.lighting);
+  const lighting = SceneElements.lighting(now, P.lighting, paused);
   const windTime = (now - T0) / 1000 * 0.72;
   const windPhase = (x, y) => windTime - x * 0.009 - y * 0.005;
   const t0 = performance.now();
@@ -1026,23 +1095,37 @@ function draw(now) {
   const boy=typeof prepareMeadowBoy==='function'?prepareMeadowBoy(now,P.showBoy===1):null;
   const actor=P.showBoy===1?boy:null;
   const cat=P.showCat===1&&typeof prepareMeadowCat==='function'?prepareMeadowCat(boy,now):null;
-  // 官网不加载人物脚本，沿用原来的草地着色器和开销。
-  if(actor&&!actorPR)actorPR=program(FS.replace('#version 300 es','#version 300 es\n#define MEADOW_ACTOR'));
-  // 两次绘制共享本帧云数据，不额外重算、上传云团。
   uploadCircles();
-  const extraLayer = SceneElements.render(gl, {theme:'meadow', now, width:W, height:H-TASKBAR, bottom:TASKBAR, scale:cv._scale, seed, field:curS, targetField:(x,y)=>FB?sampleArr(FB.s,x,y):999, fieldToken:FB, icons, params:P, lighting, windPhase, ownedPass:true,
-    avoid:[...(boy?.state?.position?[{...boy.state.position,radius:34}]:[]),...(cat?.state?[{x:cat.state.x,y:cat.state.y,radius:25}]:[])]}, true);
-  const render=(renderer,withCat)=>{
-    const { p, U } = renderer;
+  const camera=SceneCamera.view;
+  const extraLayer = SceneElements.render(gl, {theme:'meadow', now, paused, width:W, height:H-TASKBAR, bottom:TASKBAR, scale:cv._scale, seed, field:curS, targetField:(x,y)=>FB?sampleArr(FB.s,x,y):999, fieldToken:FB, icons, params:P, lighting, windPhase, ownedPass:true,
+    camera, moment:SceneCamera.moment, wakeCat:cat?.wakeUp, onLayout:lists=>{
+      if (cat) cat.gaze=cat.glance(lists.butterflies);
+      if (!SceneCamera.active) return;
+      const subjects=[];
+      if (cat) subjects.push({key:'showCat',kind:'showCat',x:cat.state.x,y:cat.state.y,span:cat.size*2.75});
+      if (actor?.state?.position) {
+        const {position:p,kite:k,scale:s}=actor.state;
+        if (p.y>0&&p.y<H) subjects.push({key:'showBoy',kind:'showBoy',
+          x:(p.x+k.x)/2+24*s,y:(p.y+k.y)/2+42*s,span:Math.max(158,606*s)});
+      }
+      SceneCamera.addExtras(subjects,lists,['rabbits','butterflies','windmills','flowers','mushrooms','fireflies']);
+      SceneCamera.track(now,W,H,subjects,P.showCat===1?'showCat':'');
+    },
+    arrivals:P.adaptive && terrain.arrivals,
+    avoid:[...(boy?.state?.position?[{...boy.state.position,radius:34}]:[]),...(cat?.state?[{x:cat.state.x,y:cat.state.y,radius:cat.size*.56}]:[])]}, true);
+  {
+    const { p, U } = PR;
     gl.useProgram(p);
     gl.viewport(0, 0, cv.width, cv.height);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, noiseTex);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, ftex[fromI]);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, ftex[toI]);
+    GroundBrush.bind(gl,meadowGrass,U.uGrass,4);
     gl.uniform1i(U.uNoise, 0); gl.uniform1i(U.uFA, 1); gl.uniform1i(U.uFB, 2);
     gl.uniform2f(U.uRes, cv.width / cv._scale, cv.height / cv._scale);   // 和画布的实际像素对齐（innerWidth、innerHeight 是取整过的）
     gl.uniform2f(U.uGrid, Gw, Gh);
     gl.uniform1f(U.uScale, cv._scale);
+    gl.uniform3f(U.uCamera,camera.x,camera.y,camera.zoom);
     gl.uniform1f(U.uSeed, (seed % 997) * 0.37);
     gl.uniform1f(U.uStep, STEP);
     gl.uniform1f(U.uMix, curMix);
@@ -1053,27 +1136,21 @@ function draw(now) {
     gl.uniform1f(U.uEdge, P.edge);
     gl.uniform2f(U.uLighting, lighting.dusk, lighting.night);
     gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, extraLayer); gl.uniform1i(U.uExtras, 7);
+    gl.uniform1i(U.uShowActor, actor ? 1 : 0);
+    gl.uniform1i(U.uShowCat, cat ? 1 : 0);
     if(actor){
       gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,actor.actor);gl.uniform1i(U.uActor,5);
       gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,actor.shadow);gl.uniform1i(U.uActorShadow,6);
       gl.uniform4f(U.uActorRect,...actor.rect);
     }
-    if(withCat){
+    if(cat){
+      gl.uniform4f(U.uCatBounds,...cat.bounds);
       gl.activeTexture(gl.TEXTURE8);gl.bindTexture(gl.TEXTURE_2D,cat.texture);gl.uniform1i(U.uCat,8);
       gl.uniform4f(U.uCatRect,...cat.rect);gl.uniform2f(U.uCatShadow,...cat.shadow);
       gl.uniform1f(U.uCatTail,cat.tail);
+      gl.uniform2f(U.uCatGaze,...cat.gaze);
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-  };
-  render(actor?actorPR:PR,false);
-  if(cat){
-    if(actor&&!catActorPR)catActorPR=program(FS.replace('#version 300 es','#version 300 es\n#define MEADOW_ACTOR\n#define MEADOW_CAT'));
-    if(!actor&&!catPR)catPR=program(FS.replace('#version 300 es','#version 300 es\n#define MEADOW_CAT'));
-    const k=cv._scale,[x,y,w,h]=cat.bounds;
-    const left=Math.max(0,Math.floor(x*k)),top=Math.max(0,Math.floor(y*k));
-    const right=Math.min(cv.width,Math.ceil((x+w)*k)),bottom=Math.min(cv.height,Math.ceil((y+h)*k));
-    gl.enable(gl.SCISSOR_TEST);gl.scissor(left,cv.height-bottom,Math.max(0,right-left),Math.max(0,bottom-top));
-    try{render(actor?catActorPR:catPR,true);}finally{gl.disable(gl.SCISSOR_TEST);}
   }
 
   frameMs = performance.now() - t0;
@@ -1158,6 +1235,7 @@ addEventListener('keydown', e => {
 });
 let resizeT = 0;
 addEventListener('resize', () => {
+  if (SceneCamera.exporting) return;
   clearTimeout(resizeT);
   resizeT = setTimeout(() => {
     if (WALL || PREVIEW) { resize(); refresh(); skyClouds.length = 0; return; }
@@ -1187,7 +1265,7 @@ resize();
 buildNoiseTex();
 if (WALL || PREVIEW) startHostedMode();
 else { applyLayout('mine'); syncPanel(); }
-requestAnimationFrame(frame);
+if (!SceneCamera.exporting) requestAnimationFrame(frame);
 
 /* ======================================================================
    托管模式：画面由外部驱动
@@ -1197,6 +1275,10 @@ requestAnimationFrame(frame);
    ====================================================================== */
 // 应用设置：只接受面板上有的参数；云团大小要重算场
 function applySettings(v) {
+  if (Number.isInteger(v.frameRate) && v.frameRate>=0 && v.frameRate<=2) {
+    P.frameRate = v.frameRate;
+    ScenePace.set(P.frameRate);
+  }
   v = SceneElements.normalize('meadow', v);
   if (typeof v.seed === 'number' && v.seed !== seed) reseed(v.seed);   // 设置窗口的"刷新"：换一张（桌面和预览用同一个种子）
   let field = false, adaptiveChanged = false;
@@ -1233,9 +1315,28 @@ function startHostedMode() {
     if (!paused || !iconsSeen) return;
     curMix = 1; morphT0 = -1e9;
     draw(lastDrawAt ||= performance.now());
+    ScenePace.confirm(cv);
   };
+  const artReady = SceneArt.load('meadow').then(settlePaused);
+  if (SceneCamera.exporting) {
+    window.prepareClip = async (values, layout) => {
+      await artReady;
+      applySettings(values);
+      icons = layout;
+      iconsSeen = true;
+      refresh();
+      return gl;
+    };
+    return;
+  }
   const handle = m => {
-    if (m.t === 'pause') { if (!window.desklandRecording?.()) paused = PREVIEW ? false : m.v; settlePaused(); return; }
+    if (m.t === 'pause') {
+      if (!window.desklandRecording?.()) paused = PREVIEW ? false : !!m.v;
+      ScenePace.reset();
+      settlePaused();
+      return;
+    }
+    if (m.t === 'icons' || m.t === 'settings') ScenePace.nudge();
     if (m.t === 'view' && PREVIEW && Number.isFinite(m.scale)) {
       const scale = Math.max(0.24, Math.min(1.25, m.scale));
       if (Math.abs(scale - previewScale) > 0.005) {
@@ -1249,9 +1350,9 @@ function startHostedMode() {
     if (m.t !== 'icons') return;
     const k = window.devicePixelRatio || 1;       // 物理像素 → CSS 像素
     icons = m.vis ? m.r.map(([l, t, r, b]) => ({ x: l / k, y: t / k, w: (r - l) / k, h: (b - t) / k })) : [];
-    if (PREVIEW) drawGhosts();
+    if (PREVIEW && !m.overlay) drawGhosts();
     iconsSeen = true;
-    commit(first);                                // 第一次：云慢慢长出来；之后：云跟着图标平滑移动
+    commit(first, PREVIEW && m.dragging === true);
     first = false;
     settlePaused();
   };
@@ -1266,8 +1367,8 @@ function startHostedMode() {
   host.postMessage('ready');
 }
 </script>
-<script src="meadow-boy.js?v=0.3.5"></script>
-<script src="meadow-cat.js?v=0.3.5"></script>
-<script src="share.js?v=0.3.5"></script>   <!-- 分享图片 / 分享动画（示例图标、名字是色块） -->
+<script src="meadow-boy.js?v=0.3.10"></script>
+<script src="meadow-cat.js?v=0.3.10"></script>
+<script src="share.js?v=0.3.10"></script>   <!-- 分享图片 / 分享动画（示例图标、名字是色块） -->
 </body>
 </html>

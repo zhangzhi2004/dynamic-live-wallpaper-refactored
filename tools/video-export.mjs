@@ -1,6 +1,7 @@
 import {
   BlobSource,
   BufferTarget,
+  CanvasSource,
   EncodedPacketSink,
   EncodedVideoPacketSource,
   Input,
@@ -10,6 +11,37 @@ import {
   Output,
   WEBM,
 } from "mediabunny";
+
+// Drive the scene from the presentation timeline. Awaiting add() lets the
+// encoder throttle rendering without skipping an animation step.
+export async function encodeFrames(canvas, draw, { fps, seconds, bitrate, onProgress }) {
+  const target = new BufferTarget();
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target });
+  const video = new CanvasSource(canvas, {
+    codec: "avc", bitrate, keyFrameInterval: 2, latencyMode: "quality",
+  });
+  output.addVideoTrack(video, { frameRate: fps });
+  await output.start();
+  try {
+    const count = seconds * fps;
+    let lastYield = performance.now();
+    for (let i = 0; i < count; i++) {
+      draw(i * 1000 / fps);
+      await video.add(i / fps, 1 / fps);
+      if ((i + 1) % 6 === 0) onProgress?.((i + 1) / count);
+      if (performance.now() - lastYield > 80) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        lastYield = performance.now();
+      }
+    }
+    video.close();
+    await output.finalize();
+    return new Blob([target.buffer], { type: "video/mp4" });
+  } catch (error) {
+    await output.cancel();
+    throw error;
+  }
+}
 
 // MediaRecorder creates fragmented MP4. Copy the H.264 packets into a
 // seekable MP4 with a complete sample table at the beginning of the file.

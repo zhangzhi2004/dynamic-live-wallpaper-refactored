@@ -469,9 +469,11 @@ void main() {
     }else{
       pose.hand[0]*=activity.squeeze;pose.reelHand[0]*=activity.squeeze;
     }
-    const state={time,position:{...position},layout:signature,routeTarget:trip?trip.to:target,kite:{x:position.x+kx*s,y:position.y+ky*s},...activity,wind:runWind,runner:rig,ground,tug,linePull,kiteReaction:{...kiteReaction}};
+    const state={time,scale:s,position:{...position},layout:signature,routeTarget:trip?trip.to:target,kite:{x:position.x+kx*s,y:position.y+ky*s},...activity,wind:runWind,runner:rig,ground,tug,linePull,kiteReaction:{...kiteReaction}};
     if(!visible)return {state};
-    const k=cv._scale,left=Math.floor((position.x-96*s)*k)-1,top=Math.floor((position.y-116*s)*k)-1;
+    // Keep fixed-size actor buffers while the camera eases in and out.
+    const k=SceneCamera.active?Math.min(4,cv._scale*6):cv._scale;
+    const left=Math.floor((position.x-96*s)*k)-1,top=Math.floor((position.y-116*s)*k)-1;
     const width=Math.ceil(708*s*k)+2,height=Math.ceil(726*s*k)+2;
     if(width!==targetWidth||height!==targetHeight){
       targetWidth=width;targetHeight=height;

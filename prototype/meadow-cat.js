@@ -27,7 +27,7 @@ function meadowCatRunLanes(state,width,height,taskbar) {
 }
 function meadowCatChoosePlace(state,width,height,taskbar,sceneSeed,desktopIcons,cloudSize) {
   const {lanes,scale}=meadowCatRunLanes(state,width,height,taskbar);
-  const size=Math.max(28,Math.min(90,Math.min(width/1379,(height-taskbar)/1141)*78))*.578;
+  const size=38*SceneElements.detailUnit(width,height);
   const radius=size*.58,pad=radius+12,clearance=radius+96*scale+14;
   if(width<=pad*2||height-taskbar<=pad*2)return null;
   let randomState=(sceneSeed|0)^0x71a43d25;
@@ -48,6 +48,7 @@ function meadowCatChoosePlace(state,width,height,taskbar,sceneSeed,desktopIcons,
     for(const icon of desktopIcons){
       const dx=Math.max(icon.x-p.x,0,p.x-icon.x-icon.w);
       const dy=Math.max(icon.y-p.y,0,p.y-icon.y-icon.h);
+      if(dx<radius+3&&dy<radius+3){score=Infinity;break;}
       score+=Math.max(0,radius+cloudSize+25-Math.hypot(dx,dy));
     }
     if(score<bestScore){best={...p,size,clearance,routeDistance,lanes};bestScore=score;}
@@ -68,7 +69,29 @@ function prepareMeadowCat(boy,now=0) {
 }
 function createMeadowCatScene() {
   const texture=gl.createTexture();let ready=false,layout='',signature='',routeState=null,place=null;
-  let time=0,previousTime=null;
+  let time=0,previousTime=null,previousIcons=null,previousField=null;
+  let wake=-9, watching=0, direction=0, nextWake=6, wakeCount=0;
+  function wakeUp(visitor) {
+    if (!place) return;
+    direction=visitor?Math.sign(visitor.x-place.x):Math.sin(time+seed);
+    wake=time;
+    // Vary the length of naps; an approaching butterfly may wake her early.
+    nextWake=time+12+mulberry32(seed^Math.imul(++wakeCount,15887))()*10;
+    return place;
+  }
+  function glance(butterflies){
+    let closest=place.size*3.3, visitor=null;
+    for(const b of butterflies){
+      if(b.opacity<.6)continue;
+      const d=Math.hypot(b.x-place.x,b.y-place.y);
+      if(d<closest){closest=d;visitor=b;}
+    }
+    if (!paused && (time>=nextWake || (time-wake>8.4 && visitor))) wakeUp(visitor);
+    const age=time-wake;
+    const blink=Math.min(1,Math.abs(age-.79)*12);
+    watching=Math.max(0,Math.min(1,age*5,(1.92-age)*3.2))*blink;
+    return [watching,direction];
+  }
   const image=new Image();
   image.onload=()=>{
     const sprite=document.createElement('canvas');sprite.width=sprite.height=384;
@@ -84,18 +107,24 @@ function createMeadowCatScene() {
   image.onerror=()=>console.warn('草地小猫素材加载失败');
   image.src='assets/meadow-black-kitten.png';
   return {prepare(boy,now){
-    if(previousTime!==null)time+=Math.max(0,Math.min(.05,(now-previousTime)/1000));
+    if(previousTime!==null&&!paused)time+=Math.max(0,Math.min(.05,(now-previousTime)/1000));
     previousTime=now;
     const nextLayout=[W,H,TASKBAR].join(',');
     if(layout!==nextLayout){layout=nextLayout;routeState=null;place=null;signature='';}
     if(boy&&boy.state.layout===layout)routeState=boy.state;
     if(!ready||!routeState)return null;
     const next=[layout,seed].join(',');
-    if(next!==signature){
+    const layoutChanged=previousIcons!==icons||previousField!==FB;
+    previousIcons=icons;previousField=FB;
+    const covered=layoutChanged&&place&&icons.some(ic=>{
+      const r=place.size*.58+3;
+      return place.x+r>ic.x&&place.x-r<ic.x+ic.w&&place.y+r>ic.y&&place.y-r<ic.y+ic.h;
+    });
+    if(next!==signature||covered||(!place&&layoutChanged)){
       signature=next;place=meadowCatChoosePlace(routeState,W,H,TASKBAR,seed,icons,P.sigma);
     }
     if(!place)return null;
-    const size=place.size,rect=[place.x-size/2,place.y-size/2,size,size],shadow=[size*.045,size*.06];
-    return {texture,rect,shadow,tail:meadowCatTailAngle(time,seed),bounds:[rect[0]-2,rect[1]-2,size+shadow[0]+4,size+shadow[1]+4],state:place};
+    const size=place.size*P.detailScale/100,rect=[place.x-size/2,place.y-size/2,size,size],shadow=[size*.045,size*.06];
+    return {texture,rect,shadow,glance,wakeUp,size,tail:meadowCatTailAngle(time,seed),bounds:[rect[0]-2,rect[1]-2,size+shadow[0]+4,size+shadow[1]+4],state:place};
   }};
 }

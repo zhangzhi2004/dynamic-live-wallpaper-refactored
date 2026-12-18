@@ -15,6 +15,7 @@ const state = {
   langSetting: "auto",
   langSys: "zh-CN",
   controlTab: "elements",
+  desktop: host ? "preview" : "browser",
   autostartWarn: false,
   autostartSw: "",
   updateVersion: "",
@@ -33,7 +34,7 @@ let lang = "zh-CN";
 const loadLang = (code) =>
   I18N[code]
     ? Promise.resolve()
-    : fetch("i18n/" + code + ".json?v=0.3.7", { cache: "no-store" })
+    : fetch("i18n/" + code + ".json?v=0.3.10", { cache: "no-store" })
         .then((r) => r.json())
         .then((j) => {
           I18N[code] = j;
@@ -139,6 +140,7 @@ async function setLang(code) {
 // 换了语言：界面上的字都重新填一遍（预览不用重新加载）
 function rerenderTexts() {
   if (!state.screen) return;
+  trial.refreshLabels();
   renderHead();
   renderThemes();
   renderControls();
@@ -171,7 +173,7 @@ function fmt(p, v) {
   if (p.format === "times") return "×" + v.toFixed(2);
   if (p.format === "percent") return Math.round(v * 100) + "%";
   const s = Number.isInteger(p.step) ? String(Math.round(v)) : v.toFixed(2);
-  return p.unit ? s + " " + p.unit : s;
+  return p.unit === "%" ? s+"%" : p.unit ? s + " " + p.unit : s;
 }
 
 const thumbUrl = (value, id) =>
@@ -187,6 +189,40 @@ const escapeHtml = (value) =>
         x
       ],
   );
+function showDesktopStatus() {
+  const el = $("desktopStatus");
+  const code = state.desktop;
+  el.dataset.state = code;
+  el.textContent = t("desktop"+code[0].toUpperCase()+code.slice(1));
+  el.disabled = code !== "failed";
+}
+function applyTheme(id) {
+  if (host && state.desktop !== "preview") {
+    state.desktop = "loading";
+    showDesktopStatus();
+  }
+  send({ t:"theme", id });
+}
+$("desktopStatus").addEventListener("click",()=>applyTheme(state.theme));
+$("themes").addEventListener("keydown", event => {
+  if (shareState || event.altKey || event.ctrlKey || event.metaKey) return;
+  const list = [...$("themes").querySelectorAll(".theme")];
+  const current = list.indexOf(event.target);
+  if (current < 0) return;
+  const index = { ArrowLeft:current-1, ArrowRight:current+1, Home:0, End:list.length-1 }[event.key];
+  if (index === undefined) return;
+  event.preventDefault();
+  list[(index+list.length)%list.length].focus();
+});
+function galleryArt(id) {
+  const details = {
+    meadow:["assets/meadow-black-kitten.png",SceneCast.thumbnail("butterflies"),SceneElements.thumbnail("flowers")],
+    beach:[SceneCast.thumbnail("kayaks"),SceneCast.thumbnail("birds"),SceneElements.thumbnail("umbrellas")],
+    maple:[MapleArt.thumbnail("foxes"),MapleArt.thumbnail("fallingLeaves"),MapleArt.thumbnail("mapleTrees")],
+  };
+  return (details[id]??[]).map((src,index)=>
+    `<img class="illustration art-${index}" src="${src}" alt="" draggable="false">`).join("");
+}
 function renderThemes() {
   const container = $("themes");
   const focused =
@@ -197,9 +233,9 @@ function renderThemes() {
       .map((th) => {
         const on = th.id === state.theme;
         return `<button class="theme${on ? " on" : ""}" data-id="${th.id}" aria-pressed="${on}" aria-label="${escapeHtml(th.name)}">
-      <span class="thumb" style="background:${th.thumb || "#ccc"}"><img src="${thumbUrl(th.thumb, th.id)}" alt="" decoding="async"></span>
+      <span class="thumb" style="background:${th.thumb || "#ccc"}"><img class="scenery" src="${thumbUrl(th.thumb, th.id)}" alt="" decoding="async">${galleryArt(th.id)}</span>
       <span class="theme-copy"><span class="name">${escapeHtml(th.name)}</span></span>
-      ${on ? `<span class="badge" aria-hidden="true">${t("badgeOn")}</span>` : ""}</button>`;
+      ${on ? `<span class="badge" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="m4 10 4 4 8-8"/></svg></span>` : ""}</button>`;
       })
       .join("") || `<p class="empty">${t("emptySearch")}</p>`;
   if (focused)
@@ -209,11 +245,15 @@ function renderThemes() {
 }
 $("themes").addEventListener("click", (e) => {
   const b = e.target.closest(".theme");
-  if (!b || b.disabled) return;
-  if (b.dataset.id === state.theme) return;
+  if (!b || b.disabled || shareState) return;
+  if (b.dataset.id === state.theme) {
+    if (state.desktop === "failed") applyTheme(state.theme);
+    return;
+  }
+  endEdit();
   if (scheduled) flush();
   state.theme = b.dataset.id;
-  send({ t: "theme", id: state.theme });
+  applyTheme(state.theme);
   if (seedOf(state.theme) === undefined) setSeed(newSeed(), false); // 还没有种子：给一个，桌面和预览从一开始就是同一张
   showTheme();
 });
@@ -222,22 +262,42 @@ $("themes").addEventListener("click", (e) => {
 const newSeed = () => Math.floor(Math.random() * 1e6);
 const seedOf = (id) => (state.params[id] || {}).seed;
 function setSeed(v, live) {
+  if(live && seedOf(state.theme)!=null)remember("seed",seedOf(state.theme),v);
   (state.params[state.theme] = state.params[state.theme] || {}).seed = v;
   send({ t: "set", theme: state.theme, key: "seed", value: v });
-  if (live) toPreview({ t: "settings", v: { seed: v } });
+  if (live) { toPreview({ t: "settings", v: { seed: v } });flashSaved(); }
 }
 $("reseed").addEventListener("click", () => setSeed(newSeed(), true));
 
 /* ---------- 参数控件（按清单自动生成） ---------- */
 const isToggle = (p) =>
   p.options?.length === 2 || (p.element && p.min === 0 && p.max === 1);
+const portraits = {
+  showBoy: "meadow-kite-boy-level-face.png",
+  showCat: "meadow-black-kitten.png",
+  showWalker: "beach-comber-icon.webp",
+  palms: "beach-coconut-palm-v2.png",
+};
+function subjectName(key) {
+  if (key === "showBoy") return t("cameraKite");
+  if (key === "showCat") return t("cameraKitten");
+  return key && paramOf(key)?.label;
+}
+function elementPortrait(p, value) {
+  const image = portraits[p.key] ? "assets/" + portraits[p.key] + "?v=0.3.10"
+    : p.element && (state.theme === "maple" ? MapleArt : SceneElements).thumbnail(p.key);
+  if (!image) return "";
+  const hint = escapeHtml(t("cameraOpen", {name: subjectName(p.key)}));
+  return `<button type="button" class="element-art" data-watch="${p.key}" aria-label="${hint}"
+    title="${hint}" aria-controls="previewBox" aria-pressed="${following && subject === p.key}"
+    ${!value || !previewReady || shareState ? "disabled" : ""}><img src="${image}" alt="" draggable="false"></button>`;
+}
 function renderParam(p, value) {
   const toggle = isToggle(p);
   const count = p.element && !toggle;
   const changed = value !== p.default;
-  const label = escapeHtml(p.label);
+  const label = escapeHtml(subjectName(p.key)||p.label);
   const hint = escapeHtml(p.hint || p.label);
-  const thumbnail = p.element && (SceneElements.thumbnail(p.key) || MapleArt.thumbnail(p.key));
   const controlId = `${toggle ? "toggle" : count ? "count" : "range"}-${p.key}`;
   const labelAttr =
     p.options && !toggle ? `id="label-${p.key}"` : `for="${controlId}"`;
@@ -246,18 +306,18 @@ function renderParam(p, value) {
   if (toggle) {
     valueControl = `<label class="switch-row"><input type="checkbox" id="${controlId}" data-toggle="${p.key}" role="switch" aria-label="${label}"${value === 1 ? " checked" : ""}><i class="switch" aria-hidden="true"></i></label>`;
   } else if (count) {
-    valueControl = `<span class="count-stepper"><button data-count-step="${p.key}" data-delta="-1" ${value <= p.min ? "disabled" : ""} aria-label="${escapeHtml(t("decreaseElement", { name: p.label }))}">−</button><input type="number" id="${controlId}" data-count="${p.key}" min="${p.min}" max="${p.max}" step="1" value="${value}" aria-label="${escapeHtml(t("elementCount", { name: p.label }))}"><button data-count-step="${p.key}" data-delta="1" ${value >= p.max ? "disabled" : ""} aria-label="${escapeHtml(t("increaseElement", { name: p.label }))}">+</button></span>`;
+    valueControl = `<span class="count-stepper" title="${escapeHtml(t("holdToRepeat"))}"><button data-count-step="${p.key}" data-delta="-1" ${value <= p.min ? "disabled" : ""} aria-label="${escapeHtml(t("decreaseElement", { name: p.label }))}">−</button><input type="number" title="${escapeHtml(t("scrubCount"))}" id="${controlId}" data-count="${p.key}" min="${p.min}" max="${p.max}" step="1" value="${value}" aria-label="${escapeHtml(t("elementCount", { name: p.label }))}"><button data-count-step="${p.key}" data-delta="1" ${value >= p.max ? "disabled" : ""} aria-label="${escapeHtml(t("increaseElement", { name: p.label }))}">+</button></span>`;
   } else {
     valueControl = `<span class="value" id="v-${p.key}">${escapeHtml(fmt(p, value))}</span>`;
   }
   let secondary = "";
   if (p.options && !toggle) {
-    secondary = `<div class="opts" data-key="${p.key}" role="radiogroup" aria-labelledby="label-${p.key}">${p.options.map((option, i) => `<button data-opt="${i}" role="radio" aria-checked="${value === i}" tabindex="${value === i ? 0 : -1}">${escapeHtml(option)}</button>`).join("")}</div>`;
+    secondary = `<div class="opts" data-key="${p.key}" role="radiogroup" aria-labelledby="label-${p.key}">${p.options.map((option, i) => `<button data-opt="${i}" role="radio" aria-checked="${value === i}" tabindex="${value === i ? 0 : -1}">${p.key==="lighting"?paintedSky(i):""}<span>${escapeHtml(option)}</span></button>`).join("")}</div>`;
   } else if (!p.options && !toggle && !count) {
     secondary = `<div class="track" title="${escapeHtml(t("dblclickReset", { v: fmt(p, p.default) }))}"><input type="range" id="${controlId}" data-key="${p.key}" min="${p.min}" max="${p.max}" step="${p.step}" value="${value}"></div>`;
   }
   return `<div class="param${count ? " element-param" : ""}${toggle ? " param-toggle" : ""}${changed ? " changed" : ""}" id="p-${p.key}" data-value="${value}">
-    <div class="row">${thumbnail ? `<span class="element-art" aria-hidden="true"><img src="${thumbnail}" alt=""></span>` : ""}
+    <div class="row">${elementPortrait(p, value)}
     <label class="label" ${labelAttr} title="${hint}">${label}${p.hint && !count ? `<span class="hint">${escapeHtml(p.hint.split("；")[0].split(". Set to")[0])}</span>` : ""}</label>
     <span class="right">${reset}${valueControl}</span></div>${secondary}</div>`;
 }
@@ -293,11 +353,17 @@ function renderControls() {
     );
     $("controls").append(panel);
   }
+  const sizing=$("p-detailScale");
+  if(sizing)$("panel-elements").prepend(sizing);
+  if ($("p-lighting") && $("p-frameRate")) $("p-frameRate").before($("p-lighting"));
   selectControlTab(state.controlTab);
+  renderLights();
+  updateHistory();
   $("controls").querySelectorAll("input[type=range]").forEach(fill);
 }
 function selectControlTab(tab, focus = false) {
   state.controlTab = tab;
+  document.querySelector(".control-tabs").dataset.active=tab;
   document.querySelectorAll("[data-tab]").forEach((button) => {
     const on = button.dataset.tab === tab;
     button.setAttribute("aria-selected", on);
@@ -338,7 +404,214 @@ const paramOf = (key) =>
     .groups.flatMap((g) => g.params)
     .find((x) => x.key === key);
 
-// 改一个参数：更新界面，并排队发给宿主和预览（拖动时每帧最多发一次）
+// Edits stay local to each landscape. A complete slider drag, a long
+// press or a set of recommended counts is one operation in the history.
+const histories = new Map();
+let applyingEdit=false, edit=null, gesture=null;
+function historyForTheme(){
+  if(!histories.has(state.theme))histories.set(state.theme,{past:[],future:[]});
+  return histories.get(state.theme);
+}
+function updateHistory(){
+  const {past,future}=historyForTheme();
+  $("undoSetting").disabled=!past.length||!!shareState;
+  $("redoSetting").disabled=!future.length||!!shareState;
+}
+function saveEdit(change){
+  if(!change || change.theme!==state.theme)return;
+  for(const key of Object.keys(change.before)){
+    if(change.before[key]===change.after[key]){
+      delete change.before[key];
+      delete change.after[key];
+    }
+  }
+  if(!Object.keys(change.before).length)return;
+  const history=historyForTheme();
+  history.past.push(change);
+  if(history.past.length>60)history.past.shift();
+  history.future.length=0;
+  updateHistory();
+}
+function beginEdit(){
+  endEdit();
+  edit={theme:state.theme,before:{},after:{}};
+}
+function endEdit(){
+  if(gesture){
+    clearTimeout(gesture.timer);
+    gesture.node.classList.remove("scrubbing");
+    gesture=null;
+  }
+  const change=edit;
+  edit=null;
+  saveEdit(change);
+}
+function remember(key,from,to){
+  if(applyingEdit || from===to)return;
+  if(edit) {
+    if(!(key in edit.before))edit.before[key]=from;
+    edit.after[key]=to;
+  } else saveEdit({theme:state.theme,before:{[key]:from},after:{[key]:to}});
+}
+function recall(forward){
+  if(shareState)return;
+  endEdit();
+  const {past,future}=historyForTheme();
+  const item=(forward?future:past).pop();
+  if(!item)return;
+  applyingEdit=true;
+  try{
+    for(const [key,value] of Object.entries(forward?item.after:item.before)){
+      if(key==="seed")setSeed(value,true);
+      else setParam(key,value);
+    }
+    if(scheduled)flush();
+    (forward?past:future).push(item);
+  }finally{
+    applyingEdit=false;
+    updateHistory();
+  }
+}
+$("undoSetting").addEventListener("click",()=>recall(false));
+$("redoSetting").addEventListener("click",()=>recall(true));
+
+const adjustCount=(step)=>{
+  const key=step.dataset.countStep;
+  setParam(key,valuesOf(themeById(state.theme))[key]+Number(step.dataset.delta));
+};
+const controls=$("controls");
+let repeated=false;
+controls.addEventListener("pointerdown",e=>{
+  if(e.button!==0||!e.isPrimary||shareState)return;
+  const node=e.target.closest("[data-count-step],input[data-count],input[type=range]");
+  if(!node||node.disabled)return;
+  beginEdit();
+  repeated=false;
+  const key=node.dataset.count;
+  gesture={node,id:e.pointerId,x:e.clientX,value:Number(node.value),key};
+  if(node.dataset.countStep){
+    const current=gesture;
+    current.timer=setTimeout(function repeat(){
+      if(current!==gesture||!node.isConnected||node.disabled)return;
+      repeated=true;
+      adjustCount(node);
+      current.timer=setTimeout(repeat,95);
+    },380);
+  }
+});
+controls.addEventListener("pointermove",e=>{
+  if(!gesture||gesture.id!==e.pointerId||!gesture.key)return;
+  const {node,key,x,value}=gesture;
+  if(Math.abs(e.clientX-x)<5&&!gesture.dragging)return;
+  if(!gesture.dragging){
+    gesture.dragging=true;
+    node.setPointerCapture(e.pointerId);
+    node.classList.add("scrubbing");
+  }
+  e.preventDefault();
+  setParam(key,value+Math.round((e.clientX-x)/9));
+});
+controls.addEventListener("pointerout",e=>{
+  if(gesture?.node.dataset.countStep && gesture.node===e.target)clearTimeout(gesture.timer);
+});
+for(const event of ["pointerup","pointercancel"])
+  addEventListener(event,e=>{if(gesture?.id===e.pointerId)endEdit();},true);
+addEventListener("blur",endEdit);
+
+// A small illustrated swatch for each time. Reuse the same sky in the toolbar
+// and the larger lighting picker without starting another animation or WebGL view.
+function paintedSky(i, token="panel"){
+  const id = token+"-sky-"+i;
+  const [top, edge, orb, far, close] = [
+    ["#73c4e5","#fff5cd","#fffacd","#8ebba0","#609879"],
+    ["#af91c2","#ffc27f","#ffef95","#b87f78","#805969"],
+    ["#24335d","#748aca","#fff4cc","#485b8a","#263b5a"],
+  ][i];
+  const coast=state.theme==="beach", grove=state.theme==="maple";
+  const sky = i === 2
+    ? '<path fill="#fff4cc" d="M73 8a9 9 0 1 0 9 12A8 8 0 0 1 73 8"/><path stroke="#fffae6" stroke-width="1.2" d="M27 8v5m-2-2.5h4M49 17v4m-2-2h4M93 6h.6M8 22h.7M38 5h.5M16 8h.3M88 24h.8"/>'
+    : '<path fill="white" opacity=".72" d="M0 19h29q0-3-4-3a6 6 0 0 0-11-2q-6-3-8 2-6 0-6 3M76 23h30v-3q-6-5-12-1-5-5-10 1-5-1-8 3"/><path d="M33 13q3-2 5 1 2-3 5-2m-1-4q2-1 3 1 1-2 3-1" stroke="#41536b" stroke-width="1.35" fill="none" stroke-linecap="round"/>';
+  const hills = coast
+    ? `<path fill="${["#65bdcc","#af8e92","#34466c"][i]}" d="M0 33Q18 30 39 32T100 32V55H0Z"/><path d="M0 46Q21 39 45 47T100 42V55H0Z" fill="${["#e7be8e","#cf886a","#243756"][i]}"/><path stroke="#fff9da" stroke-linecap="round" opacity=".8" d="M52 35h20m-14 3h9m-4 3h10M8 38h12m65-3h5"/>`
+    : `<path fill="${far}" d="M0 30Q17 25 45 34T100 28V55H0Z"/><path fill="${close}" d="M0 34Q28 45 57 37T100 34V55H0Z"/><path d="M41 55Q44 45 62 39Q52 44 52 55" fill="${edge}" opacity=".65"/>`;
+  const trees=grove
+    ? `<path d="M12 45L13 23 M24 43L26 29" stroke="${close}" stroke-width="2.3"/>
+    <path d="M0 30Q-5 18 5 16 Q10 6 20 15 Q30 11 32 21 Q39 24 35 31 Q24 37 19 32 Q10 37 0 30Z" fill="${["#e47b43","#ac5146","#384672"][i]}"/>
+    <path d="M7 18q6-7 11 1m7 2h2M4 25h2" fill="none" stroke="${edge}" opacity=".65" stroke-width="2" stroke-linecap="round"/>`
+    : "";
+  const x=[62,61,73][i], y=[18,30,17][i];
+  return `<svg class="sky-art" aria-hidden="true" viewBox="0 0 100 52" preserveAspectRatio="xMidYMid slice" style="stroke:none">
+    <defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="${top}"/><stop offset=".75" stop-color="${edge}"/></linearGradient></defs>
+    <path fill="url(#${id})" d="M0 0h100v52H0z"/>
+    <circle fill="${orb}" cx="${x}" cy="${y}" r="15" opacity=".22"/>
+    ${i!==2?`<circle fill="${orb}" cx="${x}" cy="${y}" r="9"/>`:""}
+    ${sky}${hills}${trees}</svg>`;
+}
+function renderLights(){
+  const p=paramOf("lighting");
+  $("lights").hidden=!p;
+  if(!p)return;
+  $("lights").setAttribute("aria-label",p.label);
+  $("lights").innerHTML=p.options.map((option,i)=>
+    `<button type="button" data-light="${i}" title="${escapeHtml(option)}" aria-label="${escapeHtml(option)}">${paintedSky(i,"bar")}<span>${t(["skyDay","skyDusk","skyNight"][i])}</span></button>`).join("");
+  markLighting(valuesOf(themeById(state.theme)).lighting);
+}
+function markLighting(selected){
+  document.body.dataset.light=selected;
+  $("lights").style.setProperty("--period",selected);
+  for(const button of $("lights").children)
+    button.setAttribute("aria-pressed",String(Number(button.dataset.light)===selected));
+}
+$("lights").addEventListener("click",e=>{
+  const button=e.target.closest("[data-light]");
+  if(button)setParam("lighting",Number(button.dataset.light));
+});
+// Use the exact animation frames in the live scene for a short preview.
+const reactions={
+  rabbits:[0,9,10,11,12,13],crabs:[0,10,11,12,13,14,15],
+  turtles:[0,1,8,9,10,9,11],birds:[1,2,4,6,7,8,10,11],
+  butterflies:[0,1,3,4,5,4,3,2,1],fireflies:[0,1,2,3,4,5],
+  kayaks:[0,2,4,5,7,9,11,12,13,14,15,16,17],
+};
+function greet(button){
+  const image=button.querySelector("img"), key=button.dataset.watch;
+  const frames=reactions[key];
+  if(!frames || state.theme==="maple" || button.disabled ||
+      button.dataset.playing||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  const src=image.src;
+  let index=0;
+  button.dataset.playing="1";
+  function step(){
+    if(!button.isConnected)return;
+    if(index===frames.length||button.disabled||(!button.matches(":hover,:focus-visible"))){
+      image.src=src;
+      delete button.dataset.playing;
+      return;
+    }
+    image.src=SceneCast.thumbnail(key,frames[index++]);
+    setTimeout(step,key==="kayaks"?112:100);
+  }
+  step();
+}
+for(const event of ["pointerover","focusin"])controls.addEventListener(event,e=>{
+  const button=e.target.closest("[data-watch]");
+  if(button&&!button.contains(e.relatedTarget))greet(button);
+});
+
+let iconsVisible=true;
+function syncTrial(){
+  $("previewBox").classList.toggle("clean",!iconsVisible);
+  $("iconVisibility").setAttribute("aria-pressed",String(iconsVisible));
+  $("iconVisibility").disabled=following||!!shareState||!previewReady||!state.icons?.vis||!state.icons.r.length;
+  trial.setDisabled(following||!!shareState||!previewReady||!iconsVisible);
+}
+$("iconVisibility").addEventListener("click",()=>{
+  iconsVisible=!iconsVisible;
+  syncTrial();
+  updateFoot();
+});
+
+// Apply a batch to both the preview and the wallpaper.
 let pending = {},
   scheduled = false,
   pendingTheme = null;
@@ -381,15 +654,21 @@ function setParam(key, v) {
     const value = $("v-" + key);
     if (value) value.textContent = fmt(p, v);
     row.dataset.value = v;
+    const watch = row.querySelector("[data-watch]");
+    if (watch) watch.disabled = !v || !!shareState || !previewReady;
     row.classList.toggle("changed", v !== p.default);
     row.querySelector(".undo").disabled = v === p.default;
     if (row.contains(focus) && focus.disabled)
       control?.focus({ preventScroll: true });
   }
-  if (valuesOf(theme)[key] === v) return;
+  const before=valuesOf(theme)[key];
+  if(before===v)return;
+  remember(key,before,v);
+  if(key==="lighting")markLighting(v);
   if (pendingTheme && pendingTheme !== state.theme) flush();
   pendingTheme = state.theme;
   (state.params[state.theme] = state.params[state.theme] || {})[key] = v;
+  if (key === "adaptive") updateFoot();
   pending[key] = v;
   // 不用 requestAnimationFrame：窗口在后台或被遮住时它会暂停，消息就积压了
   if (!scheduled) {
@@ -422,6 +701,7 @@ $("controls").addEventListener("keydown", (e) => {
   }
   if (count && e.key === "Escape") {
     e.target.value = valuesOf(themeById(state.theme))[count];
+    e.preventDefault();
   }
   if (opt === undefined) return;
   const group = e.target.closest(".opts");
@@ -451,18 +731,27 @@ $("controls").addEventListener("keydown", (e) => {
   options[next].focus();
 });
 $("controls").addEventListener("click", (e) => {
+  const thumbnail = e.target.closest("[data-watch]");
+  if (thumbnail && !thumbnail.disabled) {
+    const key = thumbnail.dataset.watch;
+    if (following && subject === key) setCamera(false);
+    else setCamera(true, false, key);
+    return;
+  }
   const step = e.target.closest("[data-count-step]");
   if (step) {
-    const key = step.dataset.countStep;
-    setParam(key, valuesOf(themeById(state.theme))[key] + +step.dataset.delta);
+    if(!repeated||!e.detail)adjustCount(step);
+    repeated=false;
     return;
   }
   const bulk = e.target.closest("[data-extras]");
   if (bulk) {
+    beginEdit();
     for (const g of themeById(state.theme).groups)
       if (g.kind === "extras")
         for (const p of g.params)
           setParam(p.key, bulk.dataset.extras === "clear" ? 0 : p.default);
+    endEdit();
     return;
   }
   const b = e.target.closest("[data-reset]");
@@ -591,11 +880,59 @@ const toPreview = (m) => {
 };
 let previewReady = false;
 let advertisedPreviewScale = 0;
+let momentLabel = "";
+let following = false, subject = "", subjectNumber = 0, emptyNotice = 0, missingKind = "";
+function markSubject() {
+  for (const button of $("controls").querySelectorAll("[data-watch]"))
+    button.setAttribute("aria-pressed", String(following && button.dataset.watch === subject));
+}
+function setCamera(active, next = false, kind = "", moment = false) {
+  momentLabel = "";
+  following = active;
+  clearTimeout(emptyNotice);
+  emptyNotice = 0;
+  missingKind = "";
+  if (!next) {
+    subject = kind;
+    subjectNumber = 0;
+    $("nextSubject").disabled = true;
+  }
+  markSubject();
+  $("previewBox").classList.toggle("following", active);
+  $("followPreview").setAttribute("aria-pressed", String(active));
+  syncTrial();
+  updateFoot();
+  if (previewReady)
+    toPreview({ t: "camera", follow: active, next, kind, moment,
+      reduced: matchMedia("(prefers-reduced-motion: reduce)").matches });
+}
+function overview() {
+  setCamera(false);
+  $("followPreview").focus({preventScroll:true});
+}
+$("followPreview").addEventListener("click", () => setCamera(!following));
+$("moment").addEventListener("click", () => setCamera(true, false, "", true));
+$("overview").addEventListener("click", overview);
+$("nextSubject").addEventListener("click", () => setCamera(true, true));
+const trial = createIconTrial({
+  layer: $("iconTrial"), list: $("trialIcons"), box: $("selectionBox"),
+  label: n => t("trialIcon", {n}),
+  onChange: updateFoot,
+  send: message => { if (previewReady) toPreview(message); },
+});
+$("undoTrial").addEventListener("click", () => {
+  trial.undo();
+  if (!trial.editing()) $("trialIcons").querySelector('[tabindex="0"]')?.focus();
+});
+$("resetTrial").addEventListener("click", () => {
+  trial.reset();
+  $("trialIcons").querySelector('[tabindex="0"]')?.focus();
+});
 function screenCss() {
   const k = window.devicePixelRatio || 1;
   return {
-    w: Math.round(state.screen.w / k),
-    h: Math.round(state.screen.h / k),
+    w: state.screen.w / k,
+    h: state.screen.h / k,
   };
 }
 function layoutPreview() {
@@ -603,8 +940,11 @@ function layoutPreview() {
   const s = screenCss(),
     stage = $("stage").getBoundingClientRect();
   const k = Math.max(0.05, Math.min(stage.width / s.w, stage.height / s.h));
-  $("previewBox").style.width = Math.floor(s.w * k) + "px";
-  $("previewBox").style.height = Math.floor(s.h * k) + "px";
+  const boxWidth = s.w * k + "px";
+  $("previewBox").style.width = boxWidth;
+  document.body.style.setProperty("--art-width", boxWidth);
+  document.body.style.setProperty("--art-ratio", String(s.h/s.w));
+  $("previewBox").style.height = s.h * k + "px";
   frame.style.width = s.w + "px";
   frame.style.height = s.h + "px";
   frame.style.transform = `scale(${k})`;
@@ -628,13 +968,36 @@ function expandPreview(expanded) {
   document.querySelector(".themes").inert = expanded;
   document.querySelector(".inspector").inert = expanded;
   document.querySelector(".top").inert = expanded;
-  document.querySelector(".bottom").inert = expanded;
+  $("iconVisibility").hidden = following;
   layoutPreview();
 }
 $("expandPreview").addEventListener("click", () =>
   expandPreview(!document.body.classList.contains("preview-expanded")),
 );
 addEventListener("keydown", (e) => {
+  if (e.defaultPrevented || e.isComposing || document.querySelector("dialog[open]")) return;
+  if (following && e.key === "Escape" && !e.target.matches?.("input[type=number],select,textarea")) {
+    e.preventDefault();
+    overview();
+    return;
+  }
+  if (e.target.matches?.("input:not([type=checkbox]):not([type=range]),select,textarea") || e.target.isContentEditable) return;
+  if (e.key === "Escape" && trial.escape()) {
+    e.preventDefault();
+    return;
+  }
+  if (!following && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" &&
+      trial.canUndo()) {
+    e.preventDefault();
+    trial.undo();
+    return;
+  }
+  if((e.metaKey||e.ctrlKey)&&!e.altKey&&["z","y"].includes(e.key.toLowerCase())&&
+      !document.body.classList.contains("preview-expanded")){
+    e.preventDefault();
+    recall(e.shiftKey||e.key.toLowerCase()==="y");
+    return;
+  }
   if (
     e.key === "Escape" &&
     document.body.classList.contains("preview-expanded")
@@ -652,6 +1015,21 @@ addEventListener("message", (e) => {
     return;
   }
   if (!m) return;
+  if (m.t === "cameraStatus" && following) {
+    if (!m.count) {
+      overview();
+      missingKind = m.missing || "";
+      emptyNotice = setTimeout(() => { emptyNotice = 0; updateFoot(); }, 3500);
+    } else {
+      subject = m.kind;
+      momentLabel = m.moment ? "moment"+m.moment[0].toUpperCase()+m.moment.slice(1) : "";
+      subjectNumber = m.number || 0;
+      markSubject();
+      $("nextSubject").disabled = m.count < 2;
+    }
+    updateFoot();
+    return;
+  }
   if (m.t === "ready") {
     const expected = new URL(frame.src, location.href);
     if (frame.contentWindow.location.pathname !== expected.pathname) return;
@@ -660,22 +1038,43 @@ addEventListener("message", (e) => {
     layoutPreview();
     // 预览页面加载好了：先给设置，再给图标
     toPreview({ t: "settings", v: valuesOf(themeById(state.theme)) });
-    if (state.icons) toPreview(state.icons);
+    trial.publish();
+    shareBusy(shareState);
   }
 });
 function updateFoot() {
-  $("previewFoot").textContent = state.icons
-    ? state.icons.vis
-      ? t("previewIcons", { n: state.icons.r.length })
-      : t("previewNoIcons")
-    : t("livePreview");
+  const editing = trial.editing(), n = trial.count();
+  $("previewActions").hidden = editing || following || shareState==="video";
+  $("exportActions").hidden = shareState!=="video";
+  $("iconVisibility").hidden=following;
+  $("trialActions").hidden = !editing || following || !!shareState;
+  $("cameraActions").hidden = !following || !!shareState;
+  $("moment").hidden=!!shareState || (editing && !following);
+  $("undoTrial").disabled = !trial.canUndo();
+  const name = subjectName(subject) + (subjectNumber ? " " + subjectNumber : "");
+  const missing = missingKind === "moment" ? t("momentMiss")
+    : missingKind === "fireflies" && state.theme === "maple" &&
+    valuesOf(themeById(state.theme)).lighting === 0 ? t("cameraNight")
+    : missingKind ? t("cameraMissing", {name:subjectName(missingKind)}) : t("cameraEmpty");
+  const text = following ? momentLabel ? t(momentLabel) : name ? t("cameraSubject", {name}) : t("camera")
+    : emptyNotice ? missing
+    : !iconsVisible && state.icons?.vis && state.icons.r.length ? t("iconsHidden")
+    : editing ? t("trialOnly") : n ? t("trialSelected", {n})
+    : !state.icons ? t("livePreview")
+    : !state.icons.vis || !state.icons.r.length ? t(state.theme === "beach" ? "previewCoast" : "previewNoIcons")
+    : !$("adaptive").checked ? t("trialFixed")
+    : t("trialHint", {n:state.icons.r.length});
+  if ($("previewFoot").textContent !== text) $("previewFoot").textContent = text;
 }
 
 function renderHead() {
   const th = themeById(state.theme);
   document.body.dataset.theme = th.id;
+  showDesktopStatus();
   $("themeName").textContent = th.name;
-  $("themeDescription").textContent = th.desc;
+  $("themeName").title=th.desc;
+  $("themeName").setAttribute("aria-description",th.desc);
+  $("previewBox").style.setProperty("--landscape",`url("${thumbUrl(th.thumb,th.id)}")`);
   $("adaptiveRow").hidden = !th.adaptive;
   $("adaptive").checked = valuesOf(th).adaptive !== 0;
   $("adaptive").setAttribute("aria-label", t("adaptive"));
@@ -689,20 +1088,22 @@ function renderHead() {
   );
 }
 function showTheme() {
+  if (following || emptyNotice) setCamera(false);
+  trial.sync(state.icons, state.screen);
   renderHead();
   renderThemes();
   renderControls();
   updateFoot();
-  const next = new URL(
-    ThemeCatalog.previewUrl(themeById(state.theme)),
-    location.href,
-  ).href;
+  const target = new URL(ThemeCatalog.previewUrl(themeById(state.theme)),location.href);
+  target.searchParams.set("v","0.3.10");
+  const next = target.href;
   if (frame.src !== next) {
     previewReady = false;
+    shareBusy(shareState);
     advertisedPreviewScale = 0;
     $("stage").setAttribute("aria-busy", "true");
     frame.src = next;
-  }
+  } else if (previewReady) trial.publish();
   layoutPreview();
 }
 
@@ -710,8 +1111,24 @@ function showTheme() {
 let shareState = null;
 function shareBusy(which) {
   // which：null（空闲）/ 'image' / 'video'
+  if (which === "video" && shareState !== "video") {
+    $("exportStatus").textContent = t("preparingRec");
+    $("exportProgress").removeAttribute("value");
+    $("cancelExport").disabled = false;
+  }
   shareState = which;
-  $("share").disabled = $("shareVideo").disabled = !!which;
+  $("share").disabled = $("shareVideo").disabled = !!which || !previewReady;
+  $("moment").disabled = $("followPreview").disabled = !!which || !previewReady;
+  for (const button of $("controls").querySelectorAll("[data-watch]"))
+    button.disabled = !!which || !previewReady || button.closest(".param").dataset.value === "0";
+  syncTrial();
+  updateFoot();
+  updateHistory();
+  $("reseed").disabled=!!which||!previewReady;
+  for(const button of $("themes").querySelectorAll(".theme"))button.disabled=!!which;
+  $("controls").inert=!!which;
+  $("lights").inert=!!which;
+  $("adaptive").disabled=!!which;
   $("shareText").textContent = t(
     which === "image" ? "generating" : "shareImage",
   );
@@ -720,8 +1137,27 @@ function shareBusy(which) {
   );
 }
 function shareProgress(p) {
-  $("shareVideoText").textContent =
+  if (shareState !== "video" || $("cancelExport").disabled) return;
+  $("exportProgress").value = p;
+  $("cancelExport").disabled = p >= 1;
+  $("exportStatus").textContent = $("shareVideoText").textContent =
     p < 1 ? t("recording", { p: Math.round(p * 100) }) : t("savingVideo");
+}
+$("cancelExport").addEventListener("click", () => {
+  if (shareState !== "video") return;
+  $("cancelExport").disabled = true;
+  $("exportStatus").textContent = t("exportCancelling");
+  if (host) send({ t:"cancelRecord" });
+  else frame.contentWindow.desklandCancelRecord();
+});
+function exportCancelled() {
+  if (shareState !== "video") return;
+  shareBusy(null);
+  $("previewFoot").textContent = t("exportCancelled");
+  $("shareVideo").focus({ preventScroll:true });
+  setTimeout(() => {
+    if ($("previewFoot").textContent === t("exportCancelled")) updateFoot();
+  }, 2200);
 }
 function showShare(r) {
   shareBusy(null);
@@ -762,13 +1198,21 @@ function showShare(r) {
     $("shareDownload").download =
       "Deskland." + (video ? r.ext || "mp4" : "png");
   }
-  $("shareModal").hidden = false;
+  $("shareModal").showModal();
   $("shareClose").focus();
 }
 function closeShare() {
-  $("shareModal").hidden = true;
-  $("shareVid").pause();
+  $("shareModal").close();
 }
+$("shareModal").addEventListener("close", () => {
+  $("shareVid").pause();
+  const videoUrl = $("shareVid").getAttribute("src");
+  if (videoUrl?.startsWith("blob:")) URL.revokeObjectURL(videoUrl);
+  $("shareVid").removeAttribute("src");
+  $("shareVid").load();
+  $("shareDownload").removeAttribute("href");
+  $("shareImg").removeAttribute("src");
+});
 $("share").addEventListener("click", () => {
   shareBusy("image");
   if (host) {
@@ -808,7 +1252,7 @@ $("shareVideo").addEventListener("click", () => {
         ext: r.mime === "video/webm" ? "webm" : "mp4",
       });
     },
-    (e) => showShare({ ok: false, kind: "video", msg: e.message }),
+    (e) => e.name === "AbortError" ? exportCancelled() : showShare({ ok: false, kind: "video", msg: e.message }),
   );
 });
 $("shareClose").addEventListener("click", closeShare);
@@ -817,16 +1261,12 @@ $("shareModal").addEventListener("click", (e) => {
 });
 
 /* ---------- 使用帮助 ---------- */
-let helpReturnFocus = null;
 function openHelp() {
-  helpReturnFocus = document.activeElement;
-  $("helpModal").hidden = false;
+  $("helpModal").showModal();
   $("helpCloseX").focus();
 }
 function closeHelp() {
-  if ($("helpModal").hidden) return;
-  $("helpModal").hidden = true;
-  if (helpReturnFocus) helpReturnFocus.focus();
+  $("helpModal").close();
 }
 $("helpOpen").addEventListener("click", openHelp);
 $("helpCloseX").addEventListener("click", closeHelp);
@@ -835,18 +1275,15 @@ $("helpModal").addEventListener("click", (e) => {
   if (e.target === $("helpModal")) closeHelp();
 });
 
-addEventListener("keydown", (e) => {
-  if (e.key === "Escape") {
-    closeShare();
-    closeHelp();
-  }
-});
 $("shareOpen").addEventListener("click", () => send({ t: "openShare" }));
 $("shareReveal").addEventListener("click", () => send({ t: "revealShare" }));
 
 /* ---------- 和宿主通信 ---------- */
 function onHost(m) {
   if (m.t === "init") {
+    // The desktop may finish painting while the language files are loading.
+    state.desktop = host ? (m.desktopState || "preview") : "browser";
+    state.desktopId = m.theme;
     state.langSetting = m.lang || "auto";
     state.langSys = m.langSys || "zh-CN";
     setLang(m.langEff || state.langSys).then(() => {
@@ -865,6 +1302,11 @@ function onHost(m) {
       showTheme();
       document.documentElement.classList.add("ready");
     });
+  } else if (m.t === "desktopState") {
+    if (m.id !== (state.screen ? state.theme : state.desktopId) ||
+        !["loading", "applied", "failed"].includes(m.status)) return;
+    state.desktop = m.status;
+    if (state.screen) showDesktopStatus();
   } else if (m.t === "themeChanged") {
     if (
       m.id === state.theme ||
@@ -873,6 +1315,7 @@ function onHost(m) {
     )
       return;
     state.theme = m.id;
+    state.desktop = m.desktopState || "preview";
     showTheme();
   } else if (m.t === "updateState") {
     state.updateVersion = String(m.version || "").trim();
@@ -895,10 +1338,13 @@ function onHost(m) {
     setLang(m.eff).then(rerenderTexts);
   } else if (m.t === "icons") {
     state.icons = m;
-    toPreview(m);
-    updateFoot();
+    trial.sync(m, state.screen);
+    syncTrial();
+    trial.publish();
   } else if (m.t === "autostart") {
     $("autostart").checked = !!m.v;
+  } else if (m.t === "recordCancelled") {
+    exportCancelled();
   } else if (m.t === "recProgress") {
     shareProgress(m.p);
   } else if (m.t === "shareResult") {
@@ -917,24 +1363,10 @@ function mockHost() {
       y = 6 + row * 100;
     r.push([x * k, y * k, (x + 76) * k, (y + 92) * k]);
   };
-  for (let c = 0; c < 4; c++) for (let row = 0; row < 9; row++) cell(c, row);
-  for (const [c, row] of [
-    [6, 0],
-    [6, 1],
-    [7, 3],
-    [8, 3],
-    [8, 4],
-    [12, 1],
-    [13, 1],
-    [14, 1],
-    [13, 2],
-    [14, 2],
-    [20, 0],
-    [21, 0],
-    [19, 5],
-    [20, 5],
-  ])
-    cell(c, row);
+  // Short, anonymous groups in the browser demo. The Windows host sends
+  // actual rectangles and never exposes desktop filenames to this page.
+  for (const [c,row] of [[0,0],[0,1],[0,2],[0,3],[0,4],[0,5],[1,0],[1,1],[1,2],
+    [6,2],[7,2],[14,4],[15,4],[20,0],[21,0]])cell(c,row);
   const bl = browserLang();
   const saved = ThemeCatalog.loadProfile();
   const preferredLang =

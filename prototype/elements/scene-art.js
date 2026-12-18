@@ -10,16 +10,11 @@ window.SceneArt = (() => {
   const assets = {
     flowers: ["meadow", [28, 47, 454, 409], 88, 37],
     mushrooms: ["meadow", [535, 58, 448, 399], 87, 41],
-    butterflies: ["meadow", [1032, 101, 474, 326], 91, 32],
-    fireflies: ["meadow", [47, 576, 441, 351], 41, 14],
-    rabbits: ["meadow", [537, 506, 448, 473], 80, 34],
     windmills: ["meadow", [1056, 502, 428, 493], 79, 46],
     umbrellas: ["beach", [49, 31, 450, 434], 88, 42],
     shells: ["beach", [551, 69, 432, 363], 83, 34],
     starfish: ["beach", [1044, 37, 446, 406], 77, 34],
-    crabs: ["beach", [44, 550, 464, 408], 94, 34],
     sailboats: ["beach", [548, 492, 428, 479], 82, 35],
-    turtles: ["beach", [1008, 492, 491, 483], 91, 44],
   };
   const finishes = {
     flowers: [
@@ -31,16 +26,6 @@ window.SceneArt = (() => {
       "saturate(.85)",
       "hue-rotate(21deg) saturate(.73)",
       "hue-rotate(-18deg) saturate(.70)",
-    ],
-    butterflies: [
-      "none",
-      "hue-rotate(147deg) saturate(.68)",
-      "hue-rotate(-32deg) saturate(.84)",
-    ],
-    rabbits: [
-      "none",
-      "brightness(.83) saturate(1.07)",
-      "grayscale(.76) brightness(.91)",
     ],
     windmills: [
       "saturate(.83)",
@@ -62,39 +47,34 @@ window.SceneArt = (() => {
       "hue-rotate(20deg) saturate(.84)",
       "hue-rotate(-22deg) saturate(.72)",
     ],
-    crabs: [
-      "saturate(.85)",
-      "hue-rotate(16deg) saturate(.79)",
-      "hue-rotate(-15deg) saturate(.75)",
-    ],
     sailboats: [
       "saturate(.89)",
       "hue-rotate(-27deg) saturate(.76)",
       "hue-rotate(22deg) saturate(.78)",
     ],
-    turtles: [
-      "saturate(.75)",
-      "hue-rotate(21deg) saturate(.71)",
-      "hue-rotate(37deg) saturate(.65)",
-    ],
   };
 
+  function loadImage(file) {
+    return new Promise((resolve) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => {
+        console.warn("Unable to load painted Deskland elements", file);
+        resolve(null);
+      };
+      image.src = "assets/" + file;
+    });
+  }
+  let details, shared;
   function load(theme) {
     if (sheets[theme]) return sheets[theme].loading;
     const sheet = (sheets[theme] = { ready: false, image: null });
-    sheet.loading = new Promise((resolve) => {
-      const image = new Image();
-      image.onload = () => {
-        sheet.image = image;
-        sheet.ready = true;
-        resolve();
-      };
-      image.onerror = () => {
-        console.warn("Unable to load painted Deskland elements for", theme);
-        sheet.ready = true;
-        resolve();
-      };
-      image.src = `assets/${theme}-painted-elements.png?v=0.3.4`;
+    shared ??= loadImage("nature-details.webp?v=0.3.10").then(image => { details = image; });
+    sheet.loading = Promise.all([
+      loadImage(theme + "-painted-elements.png?v=0.3.4"), shared,
+    ]).then(([image]) => {
+      sheet.image = image;
+      sheet.ready = true;
     });
     return sheet.loading;
   }
@@ -130,47 +110,15 @@ window.SceneArt = (() => {
     const key = kind + variant;
     if (!compiled.has(key)) {
       const canvas = document.createElement("canvas");
-      canvas.width = 256;
+      canvas.width = kind === "umbrellas" || kind === "windmills" ? 320 : 256;
       canvas.height = Math.round((canvas.width * box[3]) / box[2]);
       const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingQuality = "high";
       ctx.filter = finishes[kind]?.[variant] || "none";
       ctx.drawImage(sheet, ...box, 0, 0, canvas.width, canvas.height);
       compiled.set(key, canvas);
     }
     return compiled.get(key);
-  }
-
-  // Stretch the wings or claws away from a stationary centre. Keeping the
-  // central strip fixed prevents the face, body and shell from pulsing.
-  function hingedSides(ctx, image, x, y, w, h, centre, left, right) {
-    const { width, height } = image;
-    const wing = Math.floor((width * (1 - centre)) / 2);
-    const side = (w * wing) / width;
-    const torso = w - side * 2;
-    const midX = x + side;
-    ctx.drawImage(
-      image,
-      0,
-      0,
-      wing + 1,
-      height,
-      midX - side * left,
-      y,
-      side * left + 0.32,
-      h,
-    );
-    ctx.drawImage(image, wing, 0, width - wing * 2, height, midX, y, torso, h);
-    ctx.drawImage(
-      image,
-      width - wing - 1,
-      0,
-      wing + 1,
-      height,
-      midX + torso - 0.25,
-      y,
-      side * right + 0.25,
-      h,
-    );
   }
 
   // Approximate a wind bend along the vertical axis while keeping roots
@@ -196,7 +144,39 @@ window.SceneArt = (() => {
     }
   }
 
+  // New paintings keep the same pivot in every pose. Cut each tile once
+  // while preparing the GPU atlas, never in the wallpaper's animation loop.
+  const extraTiles = {
+    flowers: [0, 1, 2],
+    mushrooms: [3, 4],
+    shells: [null, 6, 7, 8],
+  };
+  function tile(sheet, index, columns, filter = "none") {
+    const key = [columns, index, filter].join("/");
+    if (!compiled.has(key)) {
+      const size = sheet.width / columns;
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      ctx.filter = filter;
+      ctx.drawImage(sheet, (index % columns) * size,
+        Math.floor(index / columns) * size, size, size, 0, 0, size, size);
+      compiled.set(key, canvas);
+    }
+    return compiled.get(key);
+  }
   function body(ctx, kind, phase, variant) {
+    const prop = extraTiles[kind]?.[variant];
+    if (details && prop != null) {
+      const image = tile(details, prop, 3);
+      const size = kind === "shells" ? 92 : 101;
+      const bottom = kind === "shells" ? 36 : 39;
+      const y = bottom - size * 0.91;
+      if (kind === "flowers")
+        bendFromBase(ctx, image, -size / 2, y, size, size, Math.sin(phase) * 5.7);
+      else ctx.drawImage(image, -size / 2, y, size, size);
+      return;
+    }
     const image = originalPaint(kind, variant);
     if (!image) return;
     const [, , w, baseline] = assets[kind];
@@ -210,39 +190,7 @@ window.SceneArt = (() => {
       case "sailboats":
         bendFromBase(ctx, image, x, y, w, h, Math.sin(phase) * 2.8);
         return;
-      case "butterflies": {
-        const opening = 0.22 + 0.78 * (0.5 + 0.5 * Math.cos(phase)) ** 0.58;
-        hingedSides(ctx, image, x, y, w, h, 0.16, opening, opening);
-        return;
-      }
-      case "turtles": {
-        const kick = Math.sin(phase) * 0.16;
-        hingedSides(ctx, image, x, y, w, h, 0.59, 0.82 + kick, 0.82 - kick);
-        return;
-      }
-      case "crabs": {
-        const scuttle = Math.sin(phase) * 0.12;
-        hingedSides(
-          ctx,
-          image,
-          x,
-          y - Math.abs(scuttle) * 8,
-          w,
-          h,
-          0.42,
-          0.85 + scuttle,
-          0.85 - scuttle,
-        );
-        return;
-      }
-      case "fireflies": {
-        const halo = ctx.createRadialGradient(0, 5, 2, 0, 5, 44);
-        halo.addColorStop(0, "#fff6b6ab");
-        halo.addColorStop(0.36, "#ffce5541");
-        halo.addColorStop(1, "#ffdc3c00");
-        oval(ctx, 0, 5, 44, 44, halo);
-        break;
-      }
+
     }
     ctx.drawImage(image, x, y, w, h);
   }
@@ -431,6 +379,16 @@ window.SceneArt = (() => {
       oval(ctx, x, y, width, 1.9, water, -0.035);
     }
   }
+  function bubble(ctx) {
+    const shine = ctx.createRadialGradient(-18,-22,6,0,0,49);
+    shine.addColorStop(0,"#e8fff988");
+    shine.addColorStop(.71,"#b9f8fb0a");
+    shine.addColorStop(1,"#c1f8ffb0");
+    oval(ctx,0,0,46,46,shine);
+    line(ctx,c=>c.arc(0,0,46,0,Math.PI*2),"#d0fafecf",6);
+    line(ctx,c=>c.arc(0,0,35,3.38,4.45),"#fffde9",9);
+    oval(ctx,20,26,7,5,"#e2ffffec",-.56);
+  }
   function surfaceRing(ctx) {
     const ripple = gradient(
       ctx,
@@ -473,6 +431,7 @@ window.SceneArt = (() => {
     wake,
     reflection,
     surfaceRing,
+    bubble,
     lantern,
     lightSpill,
   };
@@ -481,7 +440,8 @@ window.SceneArt = (() => {
     ctx.translate(64, 64);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    if (effects[kind]) effects[kind](ctx, phase, variant, random);
+    if (SceneCast.counts[kind]) SceneCast.draw(ctx, kind, phase, variant);
+    else if (effects[kind]) effects[kind](ctx, phase, variant, random);
     else body(ctx, kind, phase, variant);
     ctx.restore();
   }

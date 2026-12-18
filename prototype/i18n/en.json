@@ -1,8 +1,26 @@
 {
   "name": "English",
   "ui": {
+    "resetScale": "Double-click to reset size",
+    "scrubCount": "Drag left or right, or click to type",
+    "holdToRepeat": "Hold to repeat",
+    "exportCancelling": "Cancelling…",
+    "exportCancelled": "Export cancelled",
+    "desktopApplied": "On desktop",
+    "desktopLoading": "Applying…",
+    "desktopFailed": "Failed · Retry",
+    "desktopBrowser": "Browser preview",
+    "desktopPreview": "Preview only",
+    "skyDay": "Day",
+    "skyDusk": "Dusk",
+    "skyNight": "Night",
+    "cancelExport": "Cancel",
+    "iconsHidden": "Icons hidden · Layout unchanged",
+    "toggleIcons": "Show preview icons",
+    "redoSetting": "Redo change (Ctrl+Shift+Z)",
+    "undoSetting": "Undo change (Ctrl+Z)",
     "adaptive": "Adaptive",
-    "chooseLandscape": "Switch theme",
+    "chooseLandscape": "My landscapes",
     "themes": "Landscapes",
     "collectionTitle": "Your landscapes",
     "collectionSubtitle": "Shaped by your icons. Moved by the breeze.",
@@ -44,17 +62,56 @@
     "serverInvalid": "The server returned an unrecognized response. Try again later or contact support if this continues.",
     "downloadInvalid": "The download was incomplete or failed security verification, so installation was stopped. Try again or contact support if this keeps happening.",
     "livePreview": "Live preview",
+    "camera": "Close-up",
+    "cameraHint": "Follow a subject. Esc returns to overview.",
+    "cameraOpen": "View {name} up close",
+    "cameraMissing": "{name} unavailable in this layout",
+    "cameraNight": "Choose Autumn sunset or Firefly moonlight to see fireflies.",
+    "cameraSubject": "Close-up · {name}",
+    "cameraKite": "Boy with a kite",
+    "cameraKitten": "Sleeping kitten",
+    "moment": "Surprise",
+    "momentTitle": "Watch a random encounter up close",
+    "momentMiss": "Turn on a few animals and leave them room to move.",
+    "momentNectar": "A butterfly lands on a flower",
+    "momentChorus": "Fireflies signal good night",
+    "momentBlink": "The kitten wakes up",
+    "momentListen": "The rabbit pricks up its ears",
+    "momentBubbles": "A turtle blows bubbles",
+    "momentGreeting": "A crab waves hello",
+    "momentGull": "A gull glides over the bow",
+    "momentSneeze": "A leaf tickles a nose",
+    "momentPounce": "The fox pounces on a leaf",
+    "momentDream": "A little fox takes a nap",
+    "momentEars": "The fox hears a rustle",
+    "momentWatch": "A moment with the fox",
+    "cancellingExport": "Cancelling…",
+    "cancelledExport": "Export cancelled",
+    "cameraNext": "Next",
+    "cameraExit": "Full view",
+    "cameraEmpty": "Enable a subject in Elements to follow it.",
     "previewIcons": "Live preview · using the {n} icons on your desktop",
-    "previewNoIcons": "Live preview · desktop icons are hidden",
+    "previewNoIcons": "Live preview · no visible icons",
+    "previewCoast": "No visible icons · Natural shoreline",
+    "trialFixed": "Adaptive is off · The terrain stays in place",
+    "trialHint": "{n} icons · Drag or box-select",
+    "trialOnly": "Preview only · Desktop unchanged",
+    "trialSelected": "{n} selected · Drag to move",
+    "trialLabel": "Try a layout. Drag on empty space to select, use arrow keys to move and Esc to restore.",
+    "trialIcon": "Preview icon {n}",
+    "undoTrial": "Undo",
+    "undoTrialTitle": "Undo the last move · Ctrl+Z",
+    "resetTrial": "Restore icons",
+    "resetTrialTitle": "Restore the desktop layout · Esc",
     "refresh": "Shuffle",
     "refreshTitle": "Generate a new scene for this theme",
-    "shareImage": "Share image",
+    "shareImage": "Save image",
     "shareImageTitle": "Share your desktop image while protecting your privacy",
-    "shareVideo": "Share video",
+    "shareVideo": "Export video",
     "shareVideoTitle": "Share your desktop animation while protecting your privacy",
     "generating": "Generating…",
-    "preparingRec": "Getting ready…",
-    "recording": "Recording {p}%",
+    "preparingRec": "Preparing…",
+    "recording": "Exporting {p}%",
     "savingVideo": "Saving…",
     "shareFailImage": "Couldn't create the image: {msg}",
     "shareFailVideo": "Couldn't record the video: {msg}",
@@ -73,13 +130,15 @@
     "saveVideo": "Save video",
     "ok": "OK",
     "sharePreviewAlt": "Preview of the shared image",
-    "autosave": "Changes are saved and applied to your desktop automatically",
-    "saved": "Saved ✓",
+    "autosave": "Autosave",
+    "saved": "Saved",
     "resetAll": "Reset all",
     "resetAllTitle": "Reset all settings of this theme to their defaults",
     "helpButtonTitle": "Common questions and troubleshooting",
     "helpTitle": "Help",
     "helpSubtitle": "Common questions and troubleshooting",
+    "helpTrialQ": "How can I try a new icon layout?",
+    "helpTrialA": "Drag an icon or start on empty space to draw a selection. Ctrl-click to add or remove icons and use the arrow keys to fine-tune positions. Press Ctrl+Z to undo a move or Esc to restore the layout. This only changes the preview.",
     "helpWallpaperQ": "Deskland keeps flickering or restarting. How do I fix it?",
     "helpWallpaperA": "If your regular Windows wallpaper changes automatically, each change can make Deskland flicker or restart. Use a fixed background that does not rotate.",
     "helpWallpaperStep1": "Open Windows Settings → Personalization → Background.",
@@ -111,7 +170,7 @@
     "customize": "Landscape settings",
     "elementsTab": "Elements",
     "environmentTab": "Environment",
-    "elementsNote": "Set to 0 to hide. Visible counts adapt to available space.",
+    "elementsNote": "Click a portrait for a close-up. Set to 0 to hide.",
     "expandPreview": "Expand preview",
     "collapsePreview": "Close preview · Esc"
   },
@@ -180,13 +239,23 @@
         },
         "foxes": {
           "label": "Foxes",
-          "hint": "Foxes walk, sniff and rest on the trails.",
+          "hint": "Foxes sniff pinecones, chase falling leaves and curl up at night.",
           "unit": ""
         },
         "fireflies": {
           "label": "Fireflies",
           "hint": "Warm points of light after dusk.",
           "unit": ""
+        },
+        "detailScale": {
+          "label": "Scenery size",
+          "hint": "Scale the scenery and little animals. People and terrain keep their original sizes.",
+          "unit": "%"
+        },
+        "frameRate": {
+          "label": "Frame rate",
+          "hint": "Auto targets 60 fps and falls back to 30 under sustained load. Eco targets 30 fps and Smooth targets 60.",
+          "options": ["Eco 30", "Auto", "Smooth 60"]
         },
         "lighting": {
           "label": "Time of day",
@@ -219,8 +288,8 @@
       ],
       "params": {
         "showWalker": {
-          "label": "Beach walker",
-          "hint": "Walks along the shore shaped by your desktop icons.",
+          "label": "Beachcomber",
+          "hint": "Listens to a shell and holds onto a straw hat in the breeze.",
           "options": ["Hide", "Show"]
         },
         "palms": {
@@ -230,7 +299,7 @@
         },
         "sigma": {
           "label": "Distance from icons",
-          "hint": "How far the shoreline sits from your icons"
+          "hint": "How far the sand extends into the sea"
         },
         "warp": {
           "label": "Winding coast",
@@ -245,11 +314,12 @@
           "hint": "How far the water fades from turquoise to deep blue"
         },
         "kayaks": {
-          "label": "Kayaks",
+          "label": "Paddling cats",
+          "hint": "When a gull comes near, the cat rests its paddle and looks up.",
           "unit": ""
         },
         "birds": {
-          "label": "Seabirds",
+          "label": "Seagulls",
           "hint": "Gulls gliding and circling overhead",
           "unit": ""
         },
@@ -282,6 +352,16 @@
           "label": "Sea turtles",
           "hint": "Sea turtles paddle slowly through the water. Set to 0 to hide; fewer appear when space is limited.",
           "unit": ""
+        },
+        "detailScale": {
+          "label": "Scenery size",
+          "hint": "Scale the scenery and little animals. People and terrain keep their original sizes.",
+          "unit": "%"
+        },
+        "frameRate": {
+          "label": "Frame rate",
+          "hint": "Auto targets 60 fps and falls back to 30 under sustained load. Eco targets 30 fps and Smooth targets 60.",
+          "options": ["Eco 30", "Auto", "Smooth 60"]
         },
         "lighting": {
           "label": "Time of day",
@@ -362,6 +442,16 @@
           "label": "Windmills",
           "hint": "Windmill sails turn gently in the breeze. Set to 0 to hide; fewer appear when space is limited.",
           "unit": ""
+        },
+        "detailScale": {
+          "label": "Scenery size",
+          "hint": "Scale the scenery and little animals. People and terrain keep their original sizes.",
+          "unit": "%"
+        },
+        "frameRate": {
+          "label": "Frame rate",
+          "hint": "Auto targets 60 fps and falls back to 30 under sustained load. Eco targets 30 fps and Smooth targets 60.",
+          "options": ["Eco 30", "Auto", "Smooth 60"]
         },
         "lighting": {
           "label": "Time of day",

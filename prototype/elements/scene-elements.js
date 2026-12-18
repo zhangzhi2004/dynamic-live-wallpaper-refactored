@@ -21,19 +21,21 @@ window.SceneElements = (() => {
       ["turtles", "海龟", 8, 2],
     ],
   };
+  // Sizes describe full tiles, including air around the silhouette. At
+  // 1000px high, a boy is about 53px tall, a rabbit 25px, a flower 16px.
   const rules = {
-    flowers: { size: 53, clear: 23, zone: "grass" },
-    mushrooms: { size: 42, clear: 20, zone: "grass" },
-    butterflies: { size: 32, clear: 17, zone: "grass", speed: 10 },
-    fireflies: { size: 23, clear: 10, zone: "grass", speed: 5 },
-    rabbits: { size: 50, clear: 27, zone: "grass", speed: 11 },
-    windmills: { size: 106, clear: 50, zone: "grass" },
-    umbrellas: { size: 91, clear: 48, zone: "sand", avoidCanopy: true },
-    shells: { size: 27, clear: 15, zone: "sand" },
-    starfish: { size: 29, clear: 17, zone: "shore" },
-    crabs: { size: 35, clear: 22, zone: "shore", speed: 9 },
-    sailboats: { size: 81, clear: 48, zone: "water", speed: 8 },
-    turtles: { size: 54, clear: 31, zone: "water", minWater: 59, speed: 6 },
+    flowers: { size: 26, clear: 15, zone: "grass" },
+    mushrooms: { size: 22, clear: 14, zone: "grass" },
+    butterflies: { size: 18, clear: 11, zone: "grass", speed: 10 },
+    fireflies: { size: 15, clear: 9, zone: "grass", speed: 5 },
+    rabbits: { size: 32, clear: 20, zone: "grass", speed: 11 },
+    windmills: { size: 112, clear: 50, zone: "grass" },
+    umbrellas: { size: 94, clear: 46, zone: "sand", avoidCanopy: true },
+    shells: { size: 18, clear: 11, zone: "sand" },
+    starfish: { size: 20, clear: 13, zone: "shore" },
+    crabs: { size: 23, clear: 15, zone: "shore", speed: 9 },
+    sailboats: { size: 78, clear: 42, zone: "water", speed: 8 },
+    turtles: { size: 35, clear: 22, zone: "water", minWater: 59, speed: 6 },
   };
   const traceRules = {
     rabbits: { ink: "bentGrass", life: 1.55, clear: 7, zone: "grass" },
@@ -60,10 +62,10 @@ window.SceneElements = (() => {
   const steeringOffsets = [0, 0.35, -0.35, 0.8, -0.8, 1.4, -1.4, Math.PI];
   let lastState;
   let lightMix, lightTime;
-  function lighting(now, preset) {
+  function lighting(now, preset, paused = false) {
     const dusk = preset === 1 ? 1 : 0;
     const night = preset === 2 ? 1 : 0;
-    if (!lightMix) lightMix = { dusk, night };
+    if (!lightMix || paused) lightMix = { dusk, night };
     const dt = Math.max(0, Math.min(now - (lightTime ?? now), 100));
     const blend = 1 - Math.exp(-dt / 475);
     lightMix.dusk += (dusk - lightMix.dusk) * blend;
@@ -109,15 +111,14 @@ window.SceneElements = (() => {
           delete out[key];
         else out[key] = clamp(Math.round(out[key]), 0, max);
       }
+    if ("detailScale" in out) {
+      if (Number.isFinite(out.detailScale)) out.detailScale=clamp(Math.round(out.detailScale),80,120);
+      else delete out.detailScale;
+    }
     return out;
   }
-  const animatedFrames = {
-    flowers: 8,
-    butterflies: 12,
-    crabs: 12,
-    sailboats: 8,
-    turtles: 12,
-  };
+  const animatedFrames = {flowers:8,sailboats:8,...SceneCast.counts};
+  const variantCount = {flowers:4,shells:4,...SceneCast.variants};
   const thumbnails = new Map();
 
   function paint(ctx, kind, phase, variant) {
@@ -130,6 +131,7 @@ window.SceneElements = (() => {
     );
   }
   function thumbnail(kind) {
+    if (SceneCast.counts[kind]) return SceneCast.thumbnail(kind);
     if (!rules[kind]) return "";
     if (!thumbnails.has(kind)) {
       const canvas = document.createElement("canvas");
@@ -157,33 +159,45 @@ window.SceneElements = (() => {
             "wake",
             "sandPrints",
             "reflection",
+            "kayaks",
+            "birds",
             "surfaceRing",
+            "bubble",
             "lantern",
             "lightSpill",
           ];
-    const columns = 8;
+    // Reserve three rows for the largest props. Their source paintings
+    // can then be seen at close range without scaling up every animation.
+    const columns = 12, largeSide = 3;
+    const large = theme === "beach" ? ["umbrellas"] : ["windmills", "blades"];
     const entries = {};
-    let total = 0;
+    let total = columns * largeSide, largeColumn = 0;
     for (const kind of [...kinds, ...effects]) {
       const frames = animatedFrames[kind] || 1;
-      const variants = effects.includes(kind) ? 1 : 3;
-      entries[kind] = { first: total, frames, variants };
-      total += frames * variants;
+      const variants = effects.includes(kind) ? 1 : variantCount[kind] ?? 3;
+      if (large.includes(kind)) {
+        entries[kind] = { first: largeColumn, frames, variants, side: largeSide };
+        largeColumn += variants * largeSide;
+      } else {
+        entries[kind] = { first: total, frames, variants, side: 1 };
+        total += frames * variants;
+      }
     }
     const rows = Math.ceil(total / columns);
     const canvas = document.createElement("canvas");
     canvas.width = columns * 128;
     canvas.height = rows * 128;
     const ctx = canvas.getContext("2d");
-    for (const [kind, { first, frames, variants }] of Object.entries(entries)) {
+    for (const [kind, { first, frames, variants, side }] of Object.entries(entries)) {
       for (let variant = 0; variant < variants; variant++) {
         for (let frame = 0; frame < frames; frame++) {
-          const tile = first + variant * frames + frame;
+          const tile = first + (variant * frames + frame) * side;
           ctx.save();
           ctx.translate(
             (tile % columns) * 128,
             Math.floor(tile / columns) * 128,
           );
+          ctx.scale(side, side);
           paint(ctx, kind, (frame / frames) * TAU, variant);
           ctx.restore();
         }
@@ -213,6 +227,7 @@ window.SceneElements = (() => {
     layout(location=1) in vec4 tile;
     layout(location=2) in vec4 surface;
     uniform vec2 resolution, atlasGrid;
+    uniform vec3 camera;
     out vec2 uv, nextUv, world;
     flat out float poseMix;
     flat out vec4 material;
@@ -221,8 +236,11 @@ window.SceneElements = (() => {
       vec2 local = (corner - 0.5) * pose.zw;
       float c = cos(tile.w), s = sin(tile.w);
       world = pose.xy + mat2(c, s, -s, c) * local;
-      gl_Position = vec4(world.x / resolution.x * 2. - 1., 1. - world.y / resolution.y * 2., 0., 1.);
-      uv = (tile.xy + corner) / atlasGrid;
+      vec2 position=(world-camera.xy)*camera.z/resolution;
+      gl_Position = vec4(position*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);
+      // The vertical slot stores minus the cell span for large props in row zero.
+      vec2 origin = vec2(tile.x, max(tile.y, 0.));
+      uv = (origin + corner * max(1., -tile.y)) / atlasGrid;
       material = vec4(tile.z, surface.xyz);
       float nextTile = floor(surface.w);
       nextUv = (vec2(mod(nextTile, atlasGrid.x), floor(nextTile / atlasGrid.x)) + corner) / atlasGrid;
@@ -300,7 +318,7 @@ window.SceneElements = (() => {
       atlas,
       instances: new Float32Array(256 * INSTANCE_FLOATS),
       uniforms: Object.fromEntries(
-        ["resolution", "atlasGrid", "atlas", "lighting", "time"].map((n) => [
+        ["resolution", "camera", "atlasGrid", "atlas", "lighting", "time"].map((n) => [
           n,
           gl.getUniformLocation(program, n),
         ]),
@@ -386,6 +404,8 @@ window.SceneElements = (() => {
       !iconClear(env, x, y, pad)
     )
       return false;
+    if (rule.zone==="water" && env.kayaks?.some(k=>
+      Math.hypot(k.x-x,k.y-y)<k.size*.53+pad)) return false;
     if (env.avoid?.some((a) => Math.hypot(a.x - x, a.y - y) < a.radius + pad))
       return false;
     if (
@@ -400,9 +420,8 @@ window.SceneElements = (() => {
       (targetOnly || terrainFits(rule, env.field(x, y)))
     );
   }
-  function choose(env, kind, id, occupied) {
-    const rule = rules[kind],
-      r = random(env.seed ^ hash(kind) ^ Math.imul(id + 1, 48611));
+  function choose(env, kind, id, occupied, rule) {
+    const r = random(env.seed ^ hash(kind) ^ Math.imul(id + 1, 48611));
     for (let k = 0; k < 800; k++) {
       const x = rule.clear + r() * (env.width - rule.clear * 2),
         y = rule.clear + r() * (env.height - rule.clear * 2);
@@ -411,11 +430,12 @@ window.SceneElements = (() => {
         occupied.some(
           (a) =>
             Math.hypot(a.x - x, a.y - y) <
-            (rules[a.kind].clear + rule.clear) * 0.8,
+            (a.clear + rule.clear) * .88,
         )
       )
         continue;
       const angle = r() * TAU;
+      const variant = id % (variantCount[kind] ?? 3);
       return {
         kind,
         id,
@@ -424,28 +444,162 @@ window.SceneElements = (() => {
         angle,
         turn: Math.cos(angle) < 0 ? -1 : 1,
         phase: r() * TAU,
-        variant: id % 3,
+        variant,
         opacity: 0,
-        size: rule.size * (0.9 + r() * 0.2),
+        proportion: 0.91 + r() * 0.18,
+        clear: rule.clear,
       };
     }
     return null;
   }
   function rabbitPose(a, time) {
-    const cycle = 4.75 + a.phase * 0.19;
-    const beat = (time + a.phase * 1.07) % cycle;
+    // Hear the cloud before turning. Finish an airborne stride first and
+    // keep the paws planted for the sniff, then continue from rest.
+    const age = time - (a.listenAt ?? -10);
+    const cycle = 4.75 + a.phase * .19;
+    const beat = (a.listenAt == null ? time + a.phase * 1.07 :
+      Math.max(0, age - 1.58)) % cycle;
     const second = beat >= 1.17;
-    const hop = (beat - (second ? 1.35 : 0.18)) / (second ? 0.66 : 0.77);
-    const flight = clamp(hop, 0, 1);
-    const lift = 4 * flight * (1 - flight) * (second ? 0.75 : 1);
-    const crouch = Math.max(0, 1 - Math.abs(hop + 0.085) / 0.138);
-    const spring = Math.max(0, 1 - Math.abs(hop - 1.05) / 0.19);
-    const breath = 0.012 * Math.sin(time * 3.1 + a.phase);
+    const hop = (beat - (second ? 1.35 : .18)) / (second ? .66 : .77);
+    const flight = clamp(hop,0,1);
+    const lift = 4 * flight * (1 - flight) * (second ? .75 : 1);
+    const breath = .017 * Math.sin(time * 3.1 + a.phase);
+    let pose = hop < -.14 ? 0 : hop < -.01 ? 2 : hop < .2 ? 3 : hop < .47 ? 4 :
+      hop < .72 ? 5 : hop < .96 ? 6 : hop < 1.14 ? 7 : 0;
+    let listening = false;
+    if (age < 1.58 || beat > 2.51 && beat < 3.98) {
+      const t = age < 1.58 ? age : beat - 2.51;
+      // Pause on the listening pose, with a double twitch of the nose.
+      pose = t < .1 ? 8 : t < .21 ? 9 : t < .45 ? 10 : t < .58 ? 11 :
+        t < .77 ? 10 : t < .89 ? 11 : t < 1.29 ? 12 : 13;
+      listening = true;
+    } else if (beat >= 4.24 && beat < cycle - .22) pose = 1;
     return {
-      lift,
-      pace: Math.sin(flight * Math.PI) * (second ? 1.32 : 1.6),
-      stretch: 1 + lift * 0.055 + breath - crouch * 0.1 - spring * 0.12,
+      lift: listening ? 0 : lift,
+      pace: listening ? 0 : Math.sin(flight * Math.PI) * (second ? 1.32 : 1.6),
+      pose, stretch: 1 + breath,
+      expression: listening ? "listening" : lift ? "hopping" : pose===1 ? "content" : "resting",
     };
+  }
+  function greet(a,scene,answer=false) {
+    const time=scene.time;
+    a.waveAt = time;
+    a.replyAt = null;
+    a.greetAt = time + 8 + scene.chance()*10;
+    if (answer) return;
+    let closest = null, range = 220*scene.unit;
+    for (const other of scene.lists.crabs) {
+      if (a === other || other.opacity < .55 || other.replyAt != null ||
+          time-(other.waveAt ?? -10)<1.8) continue;
+      const d = Math.hypot(a.x-other.x,a.y-other.y);
+      if (d < range) { range=d; closest=other; }
+    }
+    if (closest) closest.replyAt = time + .62 + .65*scene.chance();
+  }
+  function turtleBreath(a,scene) {
+    a.breathStart = scene.time;
+    a.nextBreath = scene.time+8.5+scene.chance()*5;
+    a.bubbleCount = 1+Math.floor(scene.chance()*3);
+    a.bubbles = [];
+  }
+  function beachMoments(scene,env) {
+    const {crabs,turtles} = scene.lists;
+    const visible = a => a.opacity>.6;
+    env.moment([
+      ["gull","kayaks",()=>env.flyBy?.()],
+      ["greeting","crabs",()=>{
+        const c = crabs.find(a=>visible(a) && a.pose==null) || crabs.find(visible);
+        if (c) greet(c,scene);
+        return c;
+      }],
+      ["bubbles","turtles",()=>{
+        const t = turtles.find(a=>visible(a) && a.pose==null) || turtles.find(visible);
+        if (t && (t.pose==null || scene.time-t.breathStart>1.83)) turtleBreath(t,scene);
+        return t;
+      }],
+    ]);
+  }
+  // Cache the emission point in water coordinates so a floating bubble
+  // does not follow a turtle that has turned or started to dive.
+  function exhale(a,t,scene) {
+    const angle = Math.sin(a.angle)*.44*a.turn;
+    for (let i=0; i<a.bubbleCount; i++) {
+      const age = t - 1.05 - i*.34;
+      if (age<0 || age>1.12 || a.bubbles[i]) continue;
+      const dx = a.turn*.418, dy = -.067;
+      a.bubbles[i] = {
+        x:a.x+a.size*(dx*Math.cos(angle)-dy*Math.sin(angle)),
+        y:a.y+a.size*(dx*Math.sin(angle)+dy*Math.cos(angle)-.036),
+        start:scene.time-age, turn:a.turn, drift:scene.chance()*.17,
+        scale:.115+scene.chance()*.074,
+      };
+    }
+  }
+  function drawBubbles(a,time,add) {
+    for (const drop of a.bubbles ?? []) {
+      if (!drop) continue;
+      const t=(time-drop.start)/1.12;
+      if (t<0 || t>=1) continue;
+      const pos={
+        x:drop.x+drop.turn*a.size*(drop.drift*t+.047*Math.sin(6*t)),
+        y:drop.y-a.size*(.44*t+.15*t*t),
+        size:a.size*drop.scale*(.65+.53*smooth(t*4)),emissive:true,
+      };
+      if (t<.84) add("bubble",a,{...pos,alpha:a.opacity*smooth(t*8)*.96});
+      else {
+        const pop=(t-.84)/.16;
+        add("surfaceRing",a,{...pos,size:pos.size*(1.2+pop),aspect:1.8,
+          alpha:a.opacity*(1-pop),angle:drop.turn*pop});
+      }
+    }
+  }
+  function animateWildlife(a, scene, env, cloudMoved) {
+    const time = scene.time;
+    if (a.kind === "rabbits") {
+      if (cloudMoved && time > (a.listenAt ?? -10) + 1.7) {
+        const near = env.arrivals.find(({rect}) =>
+          Math.hypot(a.x-rect.cx,a.y-rect.cy) < Math.max(152,a.size * 5.4));
+        if (near) a.listenTurn = Math.sign(near.rect.cx - a.x) || a.turn;
+      }
+      if (a.listenTurn && !a.rabbit?.lift) {
+        a.turn = a.listenTurn;
+        a.listenTurn = 0;
+        a.listenAt = time;
+      }
+      a.rabbit = rabbitPose(a,time);
+      a.pose = a.rabbit.pose;
+      a.expression = a.rabbit.expression;
+    } else if (a.kind === "crabs") {
+      const wet = env.swashAt(a.x,a.y);
+      const wave = wet > .12 && !(a.wet > .12);
+      if (!env.paused && a.replyAt != null) {
+        if (time >= a.replyAt) greet(a,scene,true);
+      } else if (!env.paused && ((wave && time-(a.waveAt??-10)>2) ||
+          time >= (a.greetAt ?? 3+a.phase))) greet(a,scene);
+      a.wet = wet;
+      const age = time - (a.waveAt ?? -10);
+      a.pose = age < 1.54 ? age < .11 ? 10 : age < .22 ? 11 : age < .42 ? 12 :
+        age < .73 ? 13 : age < .94 ? 12 : age < 1.24 ? 13 : age < 1.39 ? 14 : 15 : null;
+      a.expression = a.pose == null ? "scuttling" : a.pose === 12 ? "wink" : "waving";
+    } else if (a.kind === "turtles") {
+      // A held breath at the crest. Eye opening, the ring and the depth
+      // colour are tied to the very same surfacing clock.
+      if (a.nextBreath == null) a.nextBreath = time + .75+a.phase*1.25;
+      if (!env.paused && time>=a.nextBreath) turtleBreath(a,scene);
+      const t = time - (a.breathStart ?? -10);
+      if (!env.paused && t>=1.05 && t<2) exhale(a,t,scene);
+      a.surface = .5 - .5 * Math.cos(Math.PI * clamp(Math.min(t,3.45-t)/.94,0,1));
+      a.pose = t < 3.22 ? t < .35 ? 8 : t < 1.05 ? 9 : t < 1.55 ? 10 :
+        t < 1.89 ? 9 : t < 2.18 ? 10 : t < 2.77 ? 9 : 11 : null;
+      a.expression = a.pose == null ? "gliding" : a.pose === 10 ? "breathing" : "surfacing";
+    }
+  }
+  function detailUnit(width,height,percent=100) {
+    return clamp((Math.min(width,height)/1000)**.82,.65,1.42) * clamp(percent,80,120)/100;
+  }
+  function sizeFor(a,rule,env) {
+    return a.kind === "shells" && a.variant === 0 && env.walkerSize ?
+      env.walkerSize * .178 : rule.size * a.proportion;
   }
   function updateTraces(a, env, time, dt, terrainChanged, moving, landed) {
     const rule = traceRules[a.kind];
@@ -510,7 +664,9 @@ window.SceneElements = (() => {
       let score = -Math.abs(offset);
       if (permitted(env, rule, x, y)) {
         score += 10;
-        if (flowerHeading !== null)
+        if (a.fleeUntil > scene.time)
+          score += 4 * Math.cos(angle - a.escapeAngle);
+        else if (flowerHeading !== null)
           score += 1.8 * Math.cos(angle - flowerHeading);
         if (crab)
           score -= Math.min(3, Math.abs(shore - env.field(x, y)) * 0.038);
@@ -522,8 +678,147 @@ window.SceneElements = (() => {
     }
     return heading;
   }
+  function reactToCloud(a, scene, arrivals) {
+    if ((a.fleeUntil ?? 0) > scene.time + 0.7) return;
+    let best = 175;
+    for (const {rect} of arrivals) {
+      const dx = a.x - rect.cx, dy = a.y - rect.cy;
+      const distance = Math.hypot(dx, dy);
+      if (distance >= best) continue;
+      best = distance;
+      a.escapeAngle = Math.atan2(dy, dx) + (a.id % 2 ? 0.24 : -0.24);
+      a.fleeUntil = scene.time + 1.45;
+    }
+  }
+  const smooth = v => {
+    const t = clamp(v, 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  // Plan once, in world coordinates. The butterfly is the same actor
+  // throughout the approach, the pause and the lift-off.
+  function planVisit(scene, env) {
+    if (scene.visit) return scene.visit.butterfly;
+    if (env.params.lighting === 2) return;
+    const { butterflies, flowers } = scene.lists;
+    const r = scene.chance, paths = [], rule = scene.rules.butterflies;
+    for (const b of butterflies) {
+      if (b.opacity < .68 || b.fleeUntil > scene.time) continue;
+      for (const f of flowers) {
+        if (f.opacity < .75) continue;
+        const dx = f.x - b.x, dy = f.y - f.size * .15 - b.y;
+        const dist = Math.hypot(dx,dy);
+        if (dist < 9 || dist > 285 * scene.unit) continue;
+        const bend = Math.min(24 * scene.unit, dist * .33) * (r() < .5 ? -1 : 1);
+        const path = { butterfly:b, flower:f, x:b.x, y:b.y, dx, dy, dist,
+          bendX:-dy * bend / dist, bendY:dx * bend / dist };
+        let clear = true;
+        for (let n = 1; n <= 10; n++) {
+          const [x,y] = visitPoint(path,n / 10);
+          if (!permitted(env,rule,x,y)) { clear = false; break; }
+        }
+        if (clear) paths.push(path);
+      }
+    }
+    if (!paths.length) return;
+    paths.sort((a,b) => a.dist-b.dist);
+    const v = paths[Math.floor(r() * Math.min(4, paths.length))];
+    scene.visit = v;
+    v.start = scene.time;
+    v.flight = .62 + v.dist / (53 * scene.unit);
+    v.stay = 1.2 + r() * 1.48;
+    v.turn = r() < .5 ? 1 : -1;
+    v.butterfly.expression = "approach";
+    scene.nextVisit = scene.time + v.flight + v.stay + 9 + 14 * r();
+    return v.butterfly;
+  }
+  function visitPoint(v,t) {
+    const curve = Math.sin(t * Math.PI);
+    return [v.x + v.dx * t + v.bendX * curve, v.y + v.dy * t + v.bendY * curve];
+  }
+  function followFlower(scene,env,dt) {
+    const v = scene.visit;
+    if (!v) return;
+    const { butterfly:b, flower:f } = v;
+    const age = scene.time - v.start, rest = age - v.flight;
+    const t = smooth(age / v.flight), settle = smooth((rest+.36)/.36);
+    const [px,py] = visitPoint(v,t);
+    const wind = env.windPhase(f.x,f.y) + Math.sin(f.phase)*.22;
+    const x = px + settle * (.038*f.size*Math.sin(wind) + f.x - v.x - v.dx);
+    const y = py + settle * (f.y - .15*f.size - v.y - v.dy);
+    if (rest >= v.stay || b.fleeUntil > scene.time || env.params.lighting === 2 ||
+        !scene.lists.butterflies.includes(b) || !scene.lists.flowers.includes(f) ||
+        f.opacity < .5 || !permitted(env, scene.rules.butterflies,x,y)) {
+      b.expression = "flutter";
+      b.nextSteer = 0;
+      b.perch = 0;
+      b.hover = 1;
+      scene.visit = null;
+      return;
+    }
+    const turn = Math.atan2(v.dy + v.bendY * Math.PI * Math.cos(Math.PI*t),
+      v.dx + v.bendX * Math.PI * Math.cos(Math.PI*t)) + v.turn*.59*settle;
+    b.angle += clamp(Math.atan2(Math.sin(turn-b.angle),Math.cos(turn-b.angle)), -dt*3.8, dt*3.8);
+    b.bank = (b.bank || 0) * Math.exp(-dt*7);
+    b.x=x; b.y=y;
+    b.perch = settle;
+    b.expression = rest < 0 ? "approach" : "nectar";
+    // The two wings close slowly, then open just before the push-off.
+    const fold = settle * smooth((v.stay-rest)/.32);
+    const goal = 1.75 + .81*Math.sin(rest*4.6);
+    const diff = goal - (b.wings ?? b.phase);
+    b.wings = (b.wings ?? b.phase) + dt*(15*(1-fold) +
+      fold*8*Math.atan2(Math.sin(diff),Math.cos(diff)));
+  }
+  function planChorus(scene,env) {
+    if (env.params.lighting !== 2) return;
+    const flies = scene.lists.fireflies.filter(a => a.opacity > .5);
+    if (flies.length < 2) return;
+    if (scene.chorus) return scene.chorus.lead;
+    const r = scene.chance;
+    const lead = flies[Math.floor(r()*flies.length)];
+    const distance = a => Math.hypot(a.x-lead.x,a.y-lead.y);
+    const limit = Math.max(1,...flies.map(distance));
+    // Light travels across the grass and the far side answers once.
+    for (const a of flies) a.delay = distance(a)/limit * 1.56;
+    scene.chorus = { lead, start:scene.time };
+    scene.nextChorus = scene.time + 10 + 13*r();
+    return lead;
+  }
+  function meadowMoments(scene,env,dt) {
+    followFlower(scene,env,dt);
+    if (scene.chorus && (env.params.lighting !== 2 || scene.lists.fireflies.length < 2 ||
+        !scene.lists.fireflies.includes(scene.chorus.lead) || scene.time-scene.chorus.start > 4.84))
+      scene.chorus = null;
+    if (dt && env.params.lighting === 2 && scene.time >= scene.nextChorus) {
+      if (!planChorus(scene,env)) scene.nextChorus = scene.time+2;
+    } else if (dt && env.params.lighting !== 2 && scene.time >= scene.nextVisit) {
+      if (!planVisit(scene,env)) scene.nextVisit = scene.time+2.5;
+    }
+    if (env.moment) env.moment([
+      ["nectar","butterflies",()=>planVisit(scene,env)],
+      ["chorus","fireflies",()=>planChorus(scene,env)],
+      ["blink","showCat",()=>env.wakeCat?.()],
+      ["listen","rabbits",()=> {
+        const rabbit = scene.lists.rabbits.find(a=>a.opacity>.6);
+        if (rabbit) rabbit.listenTurn = -rabbit.turn || 1;
+        return rabbit;
+      }],
+    ]);
+    for (const a of scene.lists.fireflies) {
+      const local = timePulse(scene.time, a.phase);
+      const t = scene.chorus ? scene.time-scene.chorus.start : -10;
+      const pulse = d => Math.exp(-d*d*7);
+      const echo = t < 0 || a.delay == null ? 0 : pulse(t-.56-a.delay) + .86*pulse(t-4.15+a.delay);
+      a.flash = Math.min(1,Math.max(local,echo));
+      a.expression = echo > .4 ? "answering" : "drifting";
+    }
+  }
+  function timePulse(time,phase) {
+    return (.5 + .5 * Math.sin(time*1.8 + phase)) ** 3;
+  }
+
   function advance(scene, env) {
-    const dt = scene.previous
+    const dt = !env.paused && scene.previous != null
       ? clamp((env.now - scene.previous) / 1000, 0, 0.1)
       : 0;
     scene.previous = env.now;
@@ -538,23 +833,41 @@ window.SceneElements = (() => {
       scene.width = env.width;
       scene.height = env.height;
       scene.retry = 0;
+      scene.chance = random(env.seed ^ 0x5721e2f);
+      scene.visit = scene.chorus = null;
+      scene.nextVisit = scene.time + 1.3 + 2.6*scene.chance();
+      scene.nextChorus = scene.time + 1.8 + 3*scene.chance();
+    }
+    const cloudMoved = scene.geometry && scene.geometry !== env.fieldToken &&
+      !env.paused && env.arrivals?.length;
+    const unit = detailUnit(env.width,env.height+(env.bottom||0),env.params.detailScale);
+    const resized = unit !== scene.unit;
+    if (resized) {
+      scene.unit = unit;
+      scene.rules = {};
+      for (const [key] of definitions[env.theme]) {
+        const r=rules[key];
+        scene.rules[key]={...r,size:r.size*unit,clear:r.clear*unit};
+      }
     }
     const terrainChanged =
-      scene.geometry !== env.fieldToken || scene.tallAvoid !== env.tallAvoid;
+      resized || scene.geometry !== env.fieldToken || scene.tallAvoid !== env.tallAvoid ||
+      scene.icons !== env.icons;
     scene.geometry = env.fieldToken;
+    scene.icons = env.icons;
     scene.tallAvoid = env.tallAvoid;
     const retry = terrainChanged || scene.time > scene.retry;
     if (retry) scene.retry = scene.time + 0.6;
     const occupied = [];
     for (const [kind, label, max, defaultValue] of definitions[env.theme]) {
       const want = clamp(Math.round(env.params[kind] ?? defaultValue), 0, max),
-        rule = rules[kind];
+        rule = scene.rules[kind];
       const list = (scene.lists[kind] || []).filter((a) => a.id < want);
       if (list.length < want && (retry || scene.counts?.[kind] !== want)) {
         const ids = new Set(list.map((a) => a.id));
         for (let i = 0; i < want; i++) {
           if (ids.has(i)) continue;
-          const created = choose(env, kind, i, [...occupied, ...list]);
+          const created = choose(env, kind, i, [...occupied, ...list], rule);
           if (created) list.push(created);
         }
       }
@@ -566,19 +879,31 @@ window.SceneElements = (() => {
           const next = choose(env, kind, a.id, [
             ...occupied,
             ...list.filter((q) => q !== a),
-          ]);
+          ], rule);
           if (next) {
             a = next;
             list[i] = next;
           }
         }
+        a.clear=rule.clear;
+        const targetSize=sizeFor(a,rule,env);
+        const previousSize=a.size ?? targetSize;
+        a.size=env.paused || Math.abs(targetSize-previousSize)<.005 ? targetSize :
+          previousSize+(targetSize-previousSize)*(1-Math.exp(-dt*14));
         const good = permitted(env, rule, a.x, a.y);
-        a.opacity += ((good ? 1 : 0) - a.opacity) * (1 - Math.exp(-dt * 6));
+        a.opacity += (Number(good) - a.opacity) *
+          (env.paused ? 1 : 1 - Math.exp(-dt * 6));
         const previousLift = a.rabbit?.lift ?? 0;
-        if (kind === "rabbits") a.rabbit = rabbitPose(a, scene.time);
+        animateWildlife(a,scene,env,cloudMoved);
+        if (kind==="windmills") {
+          const gust=.5+.5*Math.sin(env.windPhase(a.x,a.y));
+          a.rotation=(a.rotation??a.phase)+dt*(.31+.34*gust);
+        }
         const landed = previousLift > 0 && !a.rabbit?.lift;
         let moving = false;
-        if (rule.speed && good) {
+        if (kind === "butterflies" && cloudMoved && a.opacity > 0.4)
+          reactToCloud(a, scene, env.arrivals);
+        if (rule.speed && good && scene.visit?.butterfly !== a) {
           // Look ahead at a lower cadence, but validate every actual step.
           if (terrainChanged || scene.time >= (a.nextSteer ?? 0)) {
             a.heading = seekHeading(a, scene, env, rule);
@@ -586,11 +911,13 @@ window.SceneElements = (() => {
           }
           let pace = a.rabbit?.pace ?? 1;
           if (kind === "butterflies") {
+            const remaining = clamp(((a.fleeUntil ?? 0) - scene.time) / 1.45, 0, 1);
+            a.startle = Math.sin(Math.PI * remaining);
             const previousPace = a.hover ?? 1;
             a.hover =
               previousPace +
               (a.desiredPace - previousPace) * (1 - Math.exp(-dt * 4));
-            pace = a.hover;
+            pace = a.hover + 2.6 * a.startle;
             const flutter =
               (0.5 + 0.5 * Math.sin(scene.time * 2.35 + a.phase)) ** 2;
             a.wings =
@@ -598,7 +925,8 @@ window.SceneElements = (() => {
               dt * (5.2 + 14.3 * flutter) * (0.8 + pace * 0.2);
           }
           if (kind === "turtles")
-            pace = 1 + 0.26 * Math.sin(a.stroke ?? a.phase);
+            pace = (1-.55*a.surface)*(1 + .36*Math.sin((a.stroke ?? a.phase)-.6));
+          if (kind === "crabs" && a.pose != null) pace = .16;
           const turn = Math.atan2(
             Math.sin(a.heading - a.angle),
             Math.cos(a.heading - a.angle),
@@ -609,8 +937,9 @@ window.SceneElements = (() => {
               bank +
               (clamp(turn, -0.65, 0.65) - bank) * (1 - Math.exp(-dt * 5));
           }
+          const turnRate = 1.9 + (a.startle ?? 0) * 3.2;
           a.angle +=
-            clamp(turn, -dt * 1.9, dt * 1.9) +
+            clamp(turn, -dt * turnRate, dt * turnRate) +
             Math.sin(scene.time * 0.4 + a.phase) * dt * 0.08;
           const speed = rule.speed * dt * pace,
             nx = a.x + Math.cos(a.angle) * speed,
@@ -619,7 +948,11 @@ window.SceneElements = (() => {
             speed > 0.0001 &&
             permitted(env, rule, nx, ny) &&
             occupied.every(
-              (q) => Math.hypot(q.x - nx, q.y - ny) > rule.clear * 0.65,
+              (q) => {
+                const stop=(q.clear+rule.clear)*.72;
+                const distance=Math.hypot(q.x-nx,q.y-ny);
+                return distance>stop || distance>Math.hypot(q.x-a.x,q.y-a.y);
+              },
             )
           ) {
             a.x = nx;
@@ -646,7 +979,7 @@ window.SceneElements = (() => {
           );
         }
         if (
-          kind === "rabbits" &&
+          (kind === "rabbits" || kind === "turtles") &&
           moving &&
           Math.abs(Math.cos(a.angle)) > 0.28
         ) {
@@ -660,15 +993,18 @@ window.SceneElements = (() => {
         occupied.push(a);
       }
     }
+    if (env.theme === "meadow") meadowMoments(scene,env,dt);
+    else if (env.moment) beachMoments(scene,env);
     scene.counts = Object.fromEntries(
       definitions[env.theme].map(([key, label, max, value]) => [
         key,
         clamp(Math.round(env.params[key] ?? value), 0, max),
       ]),
     );
+    env.onWaterLayout?.(scene.lists.sailboats,scene.lists.turtles);
     scene.env = env;
   }
-  function drawBatch(gl, scene, env) {
+  function drawBatch(gl, scene, env, hidden) {
     let instances = scene.instances,
       length = 0;
     const add = (
@@ -689,11 +1025,14 @@ window.SceneElements = (() => {
         immersion = 0,
       } = {},
     ) => {
-      const { first, frames, variants } = scene.atlas.entries[kind];
-      const position = ((((phase / TAU) % 1) + 1) % 1) * frames;
+      const { first, frames, variants, side } = scene.atlas.entries[kind];
+      // Hold full-body drawings on a single tile to avoid double limbs.
+      const painted = !!SceneCast.counts[kind];
+      const progress = ((((phase / TAU) % 1) + 1) % 1) * frames;
+      const position = painted ? Math.round(progress) % frames : progress;
       const frame = Math.floor(position);
-      const variant = first + (actor.variant % variants) * frames;
-      const tile = variant + frame;
+      const variant = first + ((actor.variant ?? 0) % variants) * frames * side;
+      const tile = variant + frame * side;
       // Pack the adjacent tile and fractional pose into the unused instance slot.
       const follow =
         frames > 1
@@ -711,7 +1050,7 @@ window.SceneElements = (() => {
       instances[length++] = size * width * (mirror ? -1 : 1);
       instances[length++] = size * aspect;
       instances[length++] = tile % scene.atlas.columns;
-      instances[length++] = Math.floor(tile / scene.atlas.columns);
+      instances[length++] = side > 1 ? -side : Math.floor(tile / scene.atlas.columns);
       instances[length++] = alpha;
       instances[length++] = angle;
       instances[length++] = emissive ? 0 : 1;
@@ -722,11 +1061,11 @@ window.SceneElements = (() => {
     // Sort by the projected ground contact. Small props under a canopy
     // must remain below its fabric even when their centres coincide.
     const depth = (a) =>
-      a.y +
+      a.y + (a.kind === "butterflies" ? env.height : 0) +
       a.size * (a.kind === "windmills" || a.kind === "umbrellas" ? 0.34 : 0.21);
     const actors = Object.values(scene.lists)
       .flat()
-      .filter((a) => a.opacity >= 0.005)
+      .filter((a) => a.opacity >= 0.005 && a !== hidden)
       .sort((a, b) => depth(a) - depth(b));
     const { dusk: light, night } = env.lighting;
     const time = scene.time;
@@ -771,7 +1110,7 @@ window.SceneElements = (() => {
       const { kind, size, opacity } = a;
       if (kind === "fireflies") {
         if (night > 0.005) {
-          const pulse = (0.5 + 0.5 * Math.sin(time * 1.8 + a.phase)) ** 3;
+          const pulse = a.flash;
           add("lightSpill", a, {
             y: a.y + 3,
             size: size * (1.9 + 0.5 * pulse),
@@ -808,7 +1147,14 @@ window.SceneElements = (() => {
         } else if (a.drive > 0.05) {
           const paddling = a.stroke ?? a.phase;
           const ripple = (((paddling / Math.PI) % 1) + 1) % 1;
-          const depth = clamp((env.field(a.x, a.y) - 70) / 265, 0.13, 0.88);
+          const depth = (1-a.surface)*clamp((env.field(a.x, a.y) - 70) / 265, 0.13, 0.88);
+          if(a.surface>.01) {
+            add("surfaceRing",a,{
+              x:a.x+a.turn*size*.26, y:a.y+size*.08,
+              size:size*(.47+.22*Math.cos(time*2.9+a.phase)),aspect:.48,
+              alpha:opacity*a.surface*.81,emissive:true,
+            });
+          }
           add("surfaceRing", a, {
             angle: a.angle,
             size: size * (0.66 + 0.3 * ripple),
@@ -827,7 +1173,7 @@ window.SceneElements = (() => {
       const hop = a.rabbit?.lift ?? 0;
       const tall = kind === "windmills" || kind === "umbrellas";
       const footY = a.rabbit
-        ? 34 / 128
+        ? 40 / 128
         : kind === "windmills"
           ? 0.31
           : tall
@@ -868,18 +1214,18 @@ window.SceneElements = (() => {
           phase = a.wings ?? a.phase;
           angle = a.angle + Math.PI / 2;
           width = 1 - Math.abs(a.bank ?? 0) * 0.23;
-          y += Math.sin(time * 2.2 + a.phase) * 1.8 + (1 - (a.hover ?? 1)) * 5;
+          y += (1 - (a.perch || 0)) * (Math.sin(time * 2.2 + a.phase) * 1.8 +
+            (1 - (a.hover ?? 1)) * 5 - (a.startle ?? 0) * 9);
           break;
         case "fireflies":
-          alpha *=
-            0.23 +
-            light * 0.15 +
-            0.7 * Math.pow(0.5 + 0.5 * Math.sin(time * 1.8 + a.phase), 3);
+          phase = Math.acos(1 - 2 * Math.cbrt(a.flash));
+          alpha *= .23 + light * .15 + .7 * a.flash;
           break;
         case "rabbits":
+          phase = a.rabbit.pose * TAU / animatedFrames.rabbits;
           aspect = a.rabbit.stretch;
           width = 1 + (1 - aspect) * 0.35;
-          y += size * ((34 / 128) * (1 - aspect) - a.rabbit.lift * 0.165);
+          y += size * ((40 / 128) * (1 - aspect) - a.rabbit.lift * 0.165);
           mirror = a.turn < 0;
           break;
         case "shells":
@@ -888,16 +1234,17 @@ window.SceneElements = (() => {
           wet = clamp((env.field(a.x, a.y) + 58) / 51, 0, 1);
           break;
         case "crabs":
-          phase = a.stroke ?? a.phase;
-          angle = a.angle;
-          wet = clamp((env.field(a.x, a.y) + 41) / 45, 0, 0.65);
+          phase = (a.pose ?? Math.round((a.stroke ?? a.phase) * 10 / TAU) % 10) * TAU / animatedFrames.crabs;
+          angle = .085*Math.sin(a.angle) + .026*Math.sin(time*4+a.phase);
+          wet = clamp((env.field(a.x, a.y) + 41) / 45 + a.wet*.25, 0, .65);
           break;
         case "turtles":
-          angle = a.angle + Math.PI / 2;
-          phase = a.stroke ?? a.phase;
-          immersion = clamp((env.field(a.x, a.y) - 70) / 265, 0.13, 0.88);
-          alpha *=
-            0.96 - immersion * 0.22 + 0.025 * Math.sin(time * 0.85 + a.phase);
+          mirror=a.turn<0;
+          angle = Math.sin(a.angle)*.44*a.turn;
+          phase = (a.pose ?? Math.round((a.stroke ?? a.phase) * 8 / TAU) % 8) * TAU / animatedFrames.turtles;
+          immersion = (1-a.surface)*clamp((env.field(a.x,a.y)-70)/265,.13,.88);
+          y-=a.surface*size*.036;
+          alpha *= .97 - immersion*.22;
           break;
         case "sailboats":
           phase = time * 2.4 + a.phase;
@@ -919,6 +1266,7 @@ window.SceneElements = (() => {
         immersion,
         emissive: kind === "fireflies",
       });
+      if (kind === "turtles") drawBubbles(a,time,add);
       if (night > 0.005 && (kind === "windmills" || kind === "sailboats")) {
         const mill = kind === "windmills";
         const flicker =
@@ -933,13 +1281,50 @@ window.SceneElements = (() => {
         });
       }
       if (kind === "windmills") {
-        const breeze = Math.sin(env.windPhase(a.x, a.y)) * 0.19;
         add("blades", a, {
           y: a.y - size * 0.085,
-          angle: time * 0.42 + a.phase + breeze,
+          angle: a.rotation,
         });
       }
     }
+    // The water layer is below the canopy. Keep every ripple fixed where
+    // the blade touched the sea, even while the boat glides away.
+    for (const a of env.kayaks ?? []) {
+      const {size,opacity,turn} = a;
+      const surface = a.y + size * .23;
+      add("contact",a,{y:surface+size*.07,x:a.x+size*.06,aspect:.29,width:1.15,alpha:opacity*.78});
+      for(const mark of a.rings ?? []) {
+        const t = mark.age / 1.68;
+        add("surfaceRing",a,{x:mark.x,y:mark.y,size:size*(.14+.48*t),aspect:.41,
+          alpha:opacity*(1-t)**1.2,emissive:true});
+      }
+      add("wake",a,{x:a.x-turn*size*.36,y:surface-size*.05,angle:turn<0?Math.PI:0,
+        size:size*.57,aspect:.49,alpha:opacity*.67});
+      add("kayaks",a,{y:a.y+a.bob,angle:a.tilt,phase:a.pose*TAU/animatedFrames.kayaks,mirror:turn<0});
+      add("surfaceRing",a,{y:surface,width:.82,aspect:.095,alpha:opacity*.67,emissive:true});
+    }
+    for (const b of env.birds ?? []) {
+      const low=b.descent || 0;
+      add("contact",b,{x:b.x+b.size*(.47-.28*low),y:b.y+b.size*(.81-.48*low),
+        size:b.size*(.94-.12*low),aspect:.42,angle:b.tilt,alpha:b.opacity*(.46+.18*low)});
+    }
+    submit(gl,scene,env,instances,length);
+    if (env.afterLayout) {
+      gl.bindVertexArray(null);
+      gl.disable(gl.BLEND);
+      env.afterLayout();
+    }
+    if (env.birds?.length) {
+      length=0;
+      for (const b of env.birds) {
+        add("birds",b,{y:b.y+b.bob,angle:b.tilt,phase:b.ph,mirror:b.turn<0});
+      }
+      submit(gl,scene,env,instances,length);
+    }
+  }
+  function submit(gl,scene,env,instances,length) {
+    const {dusk:light,night}=env.lighting;
+    const time=scene.time;
     if (!length) return;
     gl.useProgram(scene.program);
     gl.bindVertexArray(scene.vao);
@@ -959,6 +1344,8 @@ window.SceneElements = (() => {
     gl.bindTexture(gl.TEXTURE_2D, scene.texture);
     gl.uniform1i(scene.uniforms.atlas, 9);
     gl.uniform1f(scene.uniforms.time, time);
+    gl.uniform3f(scene.uniforms.camera,
+      env.camera?.x ?? 0, env.camera?.y ?? 0, env.camera?.zoom ?? 1);
     gl.uniform2f(
       scene.uniforms.lighting,
       env.theme === "beach" ? light : 0,
@@ -989,6 +1376,9 @@ window.SceneElements = (() => {
       }
       lastState = scene;
       advance(scene, env);
+      // A visitor may pick up one prop. Keep its place in the layout
+      // so the same prop reappears even when the interaction is cancelled.
+      const hidden = env.onLayout?.(scene.lists);
       if (layer) {
         if (!scene.layer) scene.layer = gl.createTexture();
         if (!scene.fbo) scene.fbo = gl.createFramebuffer();
@@ -1028,7 +1418,8 @@ window.SceneElements = (() => {
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
       }
-      if (scene.atlas.artReady) drawBatch(gl, scene, env);
+      if (scene.atlas.artReady) drawBatch(gl, scene, env, hidden);
+      else env.afterLayout?.();
       return layer ? scene.layer : null;
     } finally {
       if (previous) restore(gl, previous);
@@ -1044,6 +1435,7 @@ window.SceneElements = (() => {
     const s = lastState;
     return {
       requested: { ...s.counts },
+      moment: s.visit ? s.visit.butterfly.expression : s.chorus ? "chorus" : null,
       visible: Object.fromEntries(
         Object.entries(s.lists).map(([key, list]) => [
           key,
@@ -1058,8 +1450,16 @@ window.SceneElements = (() => {
           x: a.x,
           y: a.y,
           opacity: a.opacity,
+          variant: a.variant,
+          pose: a.pose ?? a.stroke,
+          expression: a.expression,
+          size: a.size,
+          startle: a.startle,
+          flash: a.flash,
+          bubbles: a.bubbles?.filter(drop=>s.time-drop.start<1.12).length,
+          answering: a.replyAt != null,
           lift: a.rabbit?.lift,
-          valid: permitted(s.env, rules[a.kind], a.x, a.y),
+          valid: permitted(s.env, s.rules[a.kind], a.x, a.y),
         })),
       traces: Object.values(s.lists).flatMap((list) =>
         list.flatMap((a) =>
@@ -1069,5 +1469,5 @@ window.SceneElements = (() => {
       time: s.time,
     };
   }
-  return { defaults, sliders, normalize, render, inspect, thumbnail, lighting };
+  return { defaults, sliders, normalize, render, inspect, thumbnail, lighting, detailUnit };
 })();
